@@ -24,6 +24,7 @@
     "express-rate-limit": "^8.1.0",
     "helmet": "^8.1.0",
     "jose": "^6.1.0",
+    "multer": "^2.5.0",
     "zod": "^4.1.11"
   },
   "prisma": {
@@ -33,6 +34,7 @@
     "@types/cookie-parser": "^1.4.9",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.3",
+    "@types/multer": "^2.3.0",
     "@types/node": "^24.5.2",
     "prisma": "^6.16.2",
     "tsx": "^4.20.5",

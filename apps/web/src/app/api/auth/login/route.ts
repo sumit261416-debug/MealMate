@@ -24,10 +24,17 @@ export async function POST(request: Request) {
     );
   }
 
-  const response = NextResponse.json({
-    user: data.user,
-    partner: data.partner,
-  });
+  if (!data.user?.roles?.includes("admin")) {
+    return NextResponse.json(
+      {
+        error: "This panel is for admins only. Kitchen partners and customers, please use the MealMate app.",
+        code: "FORBIDDEN",
+      },
+      { status: 403 },
+    );
+  }
+
+  const response = NextResponse.json({ ok: true });
 
   response.cookies.set({
     name: ADMIN_TOKEN_COOKIE,

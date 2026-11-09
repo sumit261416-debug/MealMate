@@ -26,6 +26,7 @@ type Config = {
     refundWindowHours: number;
     deliveryFeePaise: number;
     platformFeePaise: number;
+    serviceRadiusMeters: number;
   };
 };
 
@@ -99,6 +100,7 @@ export default function ServiceConfigPage() {
           refundWindowHours: Number(formData.get("refundWindowHours")),
           deliveryFeePaise: Number(formData.get("deliveryFeePaise")),
           platformFeePaise: Number(formData.get("platformFeePaise")),
+          serviceRadiusMeters: Number(formData.get("serviceRadiusMeters")),
         }),
       });
       setMessage("Policy saved.");
@@ -260,7 +262,16 @@ export default function ServiceConfigPage() {
                 />
               </div>
               <div className="field">
-                <label>Delivery fee (paise)</label>
+                <label>Order radius around a kitchen (meters)</label>
+                <input
+                  className="input"
+                  name="serviceRadiusMeters"
+                  type="number"
+                  defaultValue={data.policy.serviceRadiusMeters}
+                />
+              </div>
+              <div className="field">
+                <label>Kitchen delivery fee (paise) — not charged on self pickup</label>
                 <input
                   className="input"
                   name="deliveryFeePaise"

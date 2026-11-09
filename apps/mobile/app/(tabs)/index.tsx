@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,18 +10,20 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BrandColors } from '@/constants/Colors';
+import Animated, { FadeIn, FadeInDown, SlideInDown, SlideOutDown, ZoomIn } from 'react-native-reanimated';
+import { colors, enter, radius, shadow, Tap } from '@mealmate/ui';
 import {
+  addressPoint,
   addToCart,
+  CustomerAddress,
   CustomerService,
+  devicePoint,
   getCart,
   getCartCount,
   getCartTotalPaise,
-  getCurrentUser,
   Kitchen,
   MealSlot,
   MenuItem,
-  quickDemoLogin,
   removeFromCart,
   subscribeCart,
 } from '@/lib/api';
@@ -31,6 +31,8 @@ import {
 export default function HomeScreen() {
   const router = useRouter();
   const [kitchens, setKitchens] = useState<Kitchen[]>([]);
+  const [radiusMeters, setRadiusMeters] = useState<number>();
+  const [deliverTo, setDeliverTo] = useState<CustomerAddress>();
   const [mealSlots, setMealSlots] = useState<MealSlot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<string>('lunch');
   const [loading, setLoading] = useState(true);
@@ -38,7 +40,6 @@ export default function HomeScreen() {
   const [error, setError] = useState<string | null>(null);
   const [cartCount, setCartCount] = useState(getCartCount());
   const [cartTotal, setCartTotal] = useState(getCartTotalPaise());
-  const [user, setUser] = useState(getCurrentUser());
 
   useEffect(() => {
     const unsubscribe = subscribeCart(() => {
@@ -51,19 +52,23 @@ export default function HomeScreen() {
   async function loadData() {
     setError(null);
     try {
-      // Auto-login demo customer if not logged in for quick frictionless demo
-      if (!getCurrentUser()) {
-        await quickDemoLogin().catch(() => {});
-        setUser(getCurrentUser());
-      }
-
-      const [slotsData, kitchensData] = await Promise.all([
+      const [slotsData, addresses] = await Promise.all([
         CustomerService.getMealSlots().catch(() => []),
-        CustomerService.getKitchens().catch(() => []),
+        CustomerService.getAddresses().catch(() => []),
       ]);
-
       setMealSlots(slotsData);
-      setKitchens(kitchensData);
+
+      // Kitchens are listed around the address orders go to, else around the device.
+      const address = addresses.find((a) => a.isDefault) ?? addresses[0];
+      setDeliverTo(addressPoint(address) ? address : undefined);
+      const point = addressPoint(address) ?? (await devicePoint());
+      if (!point) {
+        setError('Allow location access or save your address to see kitchens near you.');
+        return;
+      }
+      const search = await CustomerService.getKitchens(point);
+      setKitchens(search.kitchens);
+      setRadiusMeters(search.radiusMeters);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load daily tiffins');
     } finally {
@@ -87,24 +92,26 @@ export default function HomeScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       {/* Header Locality & Quick User Bar */}
-      <View style={styles.headerBar}>
+      <Animated.View entering={enter(0)} style={styles.headerBar}>
         <View style={styles.locationContainer}>
           <View style={styles.locationPinRow}>
-            <Ionicons name="location-sharp" size={16} color={BrandColors.primary} />
-            <Text style={styles.locationTitle}>Sunrise PG, Room 204</Text>
-            <Ionicons name="chevron-down" size={14} color={BrandColors.textMuted} />
+            <Ionicons name="location-sharp" size={16} color={colors.accentBright} />
+            <Text style={styles.locationTitle}>
+              {deliverTo ? deliverTo.pgName || deliverTo.line1 : 'Your current location'}
+            </Text>
+            <Ionicons name="chevron-down" size={14} color={colors.onDarkMuted} />
           </View>
-          <Text style={styles.locationSub}>Sector 62, Noida • Verified Delivery Zone</Text>
+          <Text style={styles.locationSub}>
+            Kitchens within {radiusMeters ?? 1000} m{deliverTo ? ` of ${deliverTo.line1}` : ''}
+          </Text>
         </View>
 
-        <Pressable
-          style={styles.avatarButton}
-          onPress={() => router.push('/(tabs)/profile')}>
-          <Ionicons name="person-circle" size={32} color={BrandColors.primary} />
-        </Pressable>
-      </View>
+        <Tap style={styles.avatarButton} onPress={() => router.push('/(tabs)/profile')}>
+          <Ionicons name="person-circle" size={34} color={colors.accentBright} />
+        </Tap>
+      </Animated.View>
 
       {/* Meal Slots Selector */}
       <View style={styles.slotRow}>
@@ -117,14 +124,14 @@ export default function HomeScreen() {
               ? '🌙 Dinner (8:00 PM)'
               : '☕ Breakfast (8:30 AM)';
           return (
-            <Pressable
+            <Tap
               key={slotKey}
               style={[styles.slotChip, isSelected && styles.slotChipActive]}
               onPress={() => setSelectedSlot(slotKey)}>
               <Text style={[styles.slotChipText, isSelected && styles.slotChipTextActive]}>
                 {label}
               </Text>
-            </Pressable>
+            </Tap>
           );
         })}
       </View>
@@ -132,27 +139,27 @@ export default function HomeScreen() {
       {/* Main Content Area */}
       {loading ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={BrandColors.primary} />
+          <ActivityIndicator size="large" color={colors.brand} />
           <Text style={styles.loadingText}>Fetching today’s homestyle tiffins...</Text>
         </View>
       ) : error ? (
-        <View style={styles.centerBox}>
-          <Ionicons name="alert-circle-outline" size={44} color={BrandColors.danger} />
+        <Animated.View entering={FadeIn} style={styles.centerBox}>
+          <Ionicons name="alert-circle-outline" size={44} color={colors.danger} />
           <Text style={styles.errorTitle}>Unable to connect</Text>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable style={styles.retryBtn} onPress={loadData}>
+          <Tap style={styles.retryBtn} onPress={loadData}>
             <Text style={styles.retryBtnText}>Retry</Text>
-          </Pressable>
-        </View>
+          </Tap>
+        </Animated.View>
       ) : (
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
           {/* Quality Guarantee Banner */}
-          <View style={styles.trustBanner}>
+          <Animated.View entering={enter(1)} style={styles.trustBanner}>
             <View style={styles.trustIconWrap}>
-              <Ionicons name="shield-checkmark" size={20} color="#047857" />
+              <Ionicons name="shield-checkmark" size={20} color={colors.brandDark} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.trustTitle}>100% Homestyle Quality Guaranteed</Text>
@@ -160,34 +167,33 @@ export default function HomeScreen() {
                 FSSAI certified kitchens • Prepared fresh with minimal oil & ghar ka swaad.
               </Text>
             </View>
-          </View>
+          </Animated.View>
 
           {/* Kitchens & Menus List */}
           <Text style={styles.sectionHeading}>Today’s Available Tiffin Kitchens</Text>
 
           {kitchens.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Ionicons name="restaurant-outline" size={38} color={BrandColors.textMuted} />
-              <Text style={styles.emptyTitle}>No Kitchens in this Slot</Text>
+            <Animated.View entering={enter(2)} style={styles.emptyCard}>
+              <Ionicons name="restaurant-outline" size={38} color={colors.muted} />
+              <Text style={styles.emptyTitle}>No kitchens near you yet</Text>
               <Text style={styles.emptySub}>
-                Kitchens open orders 3 hours before delivery time.
+                We show home kitchens within {radiusMeters ?? 1000} m of your address.
               </Text>
-            </View>
+            </Animated.View>
           ) : (
-            kitchens.map((kitchen) => (
-              <View key={kitchen.id} style={styles.kitchenCard}>
+            kitchens.map((kitchen, i) => (
+              <Animated.View key={kitchen.id} entering={enter(i + 2)} style={styles.kitchenCard}>
                 {/* Kitchen Header */}
                 <View style={styles.kitchenHeader}>
                   <View style={{ flex: 1 }}>
                     <View style={styles.titleRow}>
                       <Text style={styles.kitchenName}>{kitchen.businessName}</Text>
-                      <View style={styles.ratingBadge}>
-                        <Ionicons name="star" size={12} color="#ffffff" />
-                        <Text style={styles.ratingText}>{kitchen.rating.toFixed(1)}</Text>
-                      </View>
                     </View>
                     <Text style={styles.kitchenMeta}>
-                      🚀 {kitchen.deliveryTimeMins} mins • Sector 62 • Pure North Indian
+                      📍 {kitchen.distanceMeters} m away •{' '}
+                      {[kitchen.offersDelivery && 'Delivery', kitchen.offersPickup && 'Pickup']
+                        .filter(Boolean)
+                        .join(' • ')}
                     </Text>
                   </View>
                 </View>
@@ -227,25 +233,25 @@ export default function HomeScreen() {
                           {/* Add / Quantity Stepper */}
                           <View style={styles.dishAction}>
                             {qty === 0 ? (
-                              <Pressable
-                                style={styles.addButton}
-                                onPress={() => addToCart(item, kitchen)}>
+                              <Tap style={styles.addButton} onPress={() => addToCart(item, kitchen)}>
                                 <Text style={styles.addButtonText}>ADD +</Text>
-                              </Pressable>
+                              </Tap>
                             ) : (
-                              <View style={styles.stepperBox}>
+                              <Animated.View entering={ZoomIn.springify()} style={styles.stepperBox}>
                                 <Pressable
                                   style={styles.stepperBtn}
                                   onPress={() => removeFromCart(item.id)}>
                                   <Text style={styles.stepperBtnText}>−</Text>
                                 </Pressable>
-                                <Text style={styles.stepperCount}>{qty}</Text>
+                                <Animated.Text key={qty} entering={ZoomIn.duration(180)} style={styles.stepperCount}>
+                                  {qty}
+                                </Animated.Text>
                                 <Pressable
                                   style={styles.stepperBtn}
                                   onPress={() => addToCart(item, kitchen)}>
                                   <Text style={styles.stepperBtnText}>+</Text>
                                 </Pressable>
-                              </View>
+                              </Animated.View>
                             )}
                           </View>
                         </View>
@@ -253,7 +259,7 @@ export default function HomeScreen() {
                     }),
                   )}
                 </View>
-              </View>
+              </Animated.View>
             ))
           )}
 
@@ -263,40 +269,43 @@ export default function HomeScreen() {
 
       {/* Floating Bottom Cart Bar */}
       {cartCount > 0 && (
-        <View style={styles.floatingCartWrap}>
-          <Pressable
-            style={styles.floatingCart}
-            onPress={() => router.push('/cart')}>
+        <Animated.View
+          entering={SlideInDown.springify()}
+          exiting={SlideOutDown}
+          style={styles.floatingCartWrap}>
+          <Tap style={styles.floatingCart} onPress={() => router.push('/cart')}>
             <View>
-              <Text style={styles.floatingCartItems}>
+              <Animated.Text key={cartCount} entering={FadeInDown.duration(200)} style={styles.floatingCartItems}>
                 {cartCount} {cartCount === 1 ? 'Tiffin' : 'Tiffins'} • ₹{cartTotal / 100}
-              </Text>
+              </Animated.Text>
               <Text style={styles.floatingCartSub}>PG Room Delivery Included</Text>
             </View>
             <View style={styles.cartActionRow}>
               <Text style={styles.cartActionText}>View Cart</Text>
-              <Ionicons name="arrow-forward" size={18} color="#ffffff" />
+              <Ionicons name="arrow-forward" size={18} color={colors.onDark} />
             </View>
-          </Pressable>
-        </View>
+          </Tap>
+        </Animated.View>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.bg,
   },
   headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 10,
-    backgroundColor: '#ffffff',
+    marginHorizontal: 16,
+    marginTop: 4,
+    padding: 16,
+    borderRadius: radius.lg,
+    backgroundColor: colors.brandDark,
+    ...shadow,
   },
   locationContainer: {
     flex: 1,
@@ -307,14 +316,14 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   locationTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: BrandColors.text,
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.onDark,
   },
   locationSub: {
     fontSize: 12,
-    color: BrandColors.textMuted,
-    marginTop: 2,
+    color: colors.onDarkMuted,
+    marginTop: 4,
   },
   avatarButton: {
     marginLeft: 12,
@@ -324,34 +333,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     gap: 8,
-    backgroundColor: '#f8fafc',
+    backgroundColor: colors.bg,
     borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+    borderBottomColor: colors.line,
   },
   slotChip: {
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 20,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: colors.line,
   },
   slotChipActive: {
-    backgroundColor: BrandColors.primaryLight,
-    borderColor: BrandColors.primary,
+    backgroundColor: colors.brandSoft,
+    borderColor: colors.brand,
   },
   slotChipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: BrandColors.textMuted,
+    color: colors.muted,
   },
   slotChipTextActive: {
-    color: BrandColors.primaryDark,
+    color: colors.brandDark,
     fontWeight: '700',
   },
   scroll: {
     flex: 1,
-    backgroundColor: '#f8fafc',
+    backgroundColor: colors.bg,
   },
   scrollContent: {
     padding: 16,
@@ -360,8 +369,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#ecfdf5',
-    borderColor: '#a7f3d0',
+    backgroundColor: colors.brandSoft,
+    borderColor: colors.brandSoft,
     borderWidth: 1,
     borderRadius: 12,
     padding: 12,
@@ -371,46 +380,40 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#d1fae5',
+    backgroundColor: colors.brandSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   trustTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#065f46',
+    color: colors.brandDark,
   },
   trustDesc: {
     fontSize: 11,
-    color: '#047857',
+    color: colors.brandDark,
     marginTop: 2,
     lineHeight: 16,
   },
   sectionHeading: {
     fontSize: 17,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
     marginBottom: 12,
   },
   kitchenCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
     marginBottom: 16,
-    padding: 14,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    padding: 16,
+    ...shadow,
   },
   kitchenHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+    borderBottomColor: colors.line,
   },
   titleRow: {
     flexDirection: 'row',
@@ -420,25 +423,11 @@ const styles = StyleSheet.create({
   kitchenName: {
     fontSize: 16,
     fontWeight: '700',
-    color: BrandColors.text,
-  },
-  ratingBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: '#059669',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  ratingText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '700',
+    color: colors.text,
   },
   kitchenMeta: {
     fontSize: 12,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 4,
   },
   dishesList: {
@@ -451,7 +440,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#f8fafc',
+    borderBottomColor: colors.bg,
   },
   dishInfo: {
     flex: 1,
@@ -466,7 +455,7 @@ const styles = StyleSheet.create({
     width: 14,
     height: 14,
     borderWidth: 1.5,
-    borderColor: '#16a34a',
+    borderColor: colors.brand,
     borderRadius: 2,
     alignItems: 'center',
     justifyContent: 'center',
@@ -475,28 +464,28 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#16a34a',
+    backgroundColor: colors.brand,
   },
   dishName: {
     fontSize: 14,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
   },
   dishPrice: {
     fontSize: 14,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
     marginTop: 3,
   },
   dishDesc: {
     fontSize: 12,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 3,
     lineHeight: 16,
   },
   capacityBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: '#fffbeb',
+    backgroundColor: colors.accentSoft,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -505,33 +494,27 @@ const styles = StyleSheet.create({
   capacityText: {
     fontSize: 10,
     fontWeight: '600',
-    color: '#b45309',
+    color: colors.accent,
   },
   dishAction: {
     minWidth: 80,
     alignItems: 'flex-end',
   },
   addButton: {
-    backgroundColor: '#ffffff',
-    borderWidth: 1.5,
-    borderColor: BrandColors.primary,
-    borderRadius: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 16,
-    shadowColor: BrandColors.primary,
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 1,
+    backgroundColor: colors.brand,
+    borderRadius: radius.pill,
+    paddingVertical: 8,
+    paddingHorizontal: 18,
   },
   addButtonText: {
-    color: BrandColors.primary,
+    color: colors.onDark,
     fontSize: 13,
     fontWeight: '800',
   },
   stepperBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: BrandColors.primary,
+    backgroundColor: colors.brand,
     borderRadius: 8,
     paddingHorizontal: 4,
     paddingVertical: 3,
@@ -541,12 +524,12 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   stepperBtnText: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 16,
     fontWeight: '800',
   },
   stepperCount: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 13,
     fontWeight: '800',
     paddingHorizontal: 4,
@@ -560,48 +543,47 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 12,
     fontSize: 14,
-    color: BrandColors.textMuted,
+    color: colors.muted,
   },
   errorTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
     marginTop: 10,
   },
   errorText: {
     fontSize: 13,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     textAlign: 'center',
     marginTop: 4,
   },
   retryBtn: {
     marginTop: 14,
-    backgroundColor: BrandColors.primary,
+    backgroundColor: colors.brand,
     paddingHorizontal: 20,
     paddingVertical: 8,
     borderRadius: 8,
   },
   retryBtnText: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontWeight: '700',
   },
   emptyCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
     padding: 30,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    ...shadow,
   },
   emptyTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
     marginTop: 8,
   },
   emptySub: {
     fontSize: 12,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 2,
     textAlign: 'center',
   },
@@ -615,7 +597,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#0f172a',
+    backgroundColor: colors.text,
     borderRadius: 14,
     paddingVertical: 12,
     paddingHorizontal: 16,
@@ -626,12 +608,12 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   floatingCartItems: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 15,
     fontWeight: '800',
   },
   floatingCartSub: {
-    color: '#94a3b8',
+    color: colors.muted,
     fontSize: 11,
     marginTop: 1,
   },
@@ -641,7 +623,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   cartActionText: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 14,
     fontWeight: '700',
   },

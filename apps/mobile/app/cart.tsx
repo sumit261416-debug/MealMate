@@ -1,10 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
-  SafeAreaView,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -12,12 +9,17 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BrandColors } from '@/constants/Colors';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { colors, enter, FormScrollView, layout, radius, shadow, Tap, useSheet } from '@mealmate/ui';
 import {
+  addressPoint,
   addToCart,
   clearCart,
   CustomerAddress,
   CustomerService,
+  Fulfillment,
+  KitchenSearch,
+  MealSlot,
   getCart,
   getCartTotalPaise,
   removeFromCart,
@@ -25,12 +27,16 @@ import {
 } from '@/lib/api';
 
 export default function CartScreen() {
+  const alert = useSheet();
   const router = useRouter();
   const [cartItems, setCartItems] = useState(getCart());
   const [subtotalPaise, setSubtotalPaise] = useState(getCartTotalPaise());
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [mealSlot, setMealSlot] = useState<string>('lunch');
+  const [mealSlots, setMealSlots] = useState<MealSlot[]>([]);
+  const [fulfillment, setFulfillment] = useState<Fulfillment>('delivery');
+  const [search, setSearch] = useState<KitchenSearch>();
   const [notes, setNotes] = useState('');
   const [placingOrder, setPlacingOrder] = useState(false);
   const [loadingAddr, setLoadingAddr] = useState(true);
@@ -54,19 +60,32 @@ export default function CartScreen() {
       })
       .catch(() => {})
       .finally(() => setLoadingAddr(false));
+    CustomerService.getMealSlots().then(setMealSlots).catch(() => {});
   }, []);
 
-  const deliveryFeePaise = 2000; // ₹20
-  const platformFeePaise = 500;  // ₹5
+  // Fees and the kitchen's delivery/pickup options for the selected address.
+  useEffect(() => {
+    const point = addressPoint(addresses.find((a) => a.id === selectedAddressId));
+    setSearch(undefined);
+    if (point) CustomerService.getKitchens(point).then(setSearch).catch(() => {});
+  }, [addresses, selectedAddressId]);
+
+  const kitchen = search?.kitchens.find((k) => k.id === cartItems[0]?.kitchenId);
+  const offered = { delivery: kitchen?.offersDelivery, pickup: kitchen?.offersPickup };
+  // If the kitchen doesn't offer the chosen option, fall back to the other one.
+  const mode: Fulfillment =
+    !kitchen || offered[fulfillment] ? fulfillment : fulfillment === 'delivery' ? 'pickup' : 'delivery';
+  const deliveryFeePaise = mode === 'delivery' ? search?.deliveryFeePaise ?? 0 : 0;
+  const platformFeePaise = search?.platformFeePaise ?? 0;
   const grandTotalPaise = subtotalPaise + deliveryFeePaise + platformFeePaise;
 
   async function handlePlaceOrder() {
     if (cartItems.length === 0) {
-      Alert.alert('Empty Cart', 'Please add dishes to your cart first.');
+      alert('Empty Cart', 'Please add dishes to your cart first.');
       return;
     }
     if (!selectedAddressId) {
-      Alert.alert('Delivery Address Required', 'Please select or add a PG address.');
+      alert('Delivery Address Required', 'Please select or add a PG address.');
       return;
     }
 
@@ -76,7 +95,8 @@ export default function CartScreen() {
       const order = await CustomerService.placeOrder({
         partnerId,
         addressId: selectedAddressId,
-        mealSlotId: mealSlot,
+        mealSlotId: mealSlots.find((s) => s.code === mealSlot)?.id ?? '',
+        fulfillment: mode,
         notes: notes.trim() || undefined,
         items: cartItems.map((c) => ({
           menuItemId: c.item.id,
@@ -85,9 +105,11 @@ export default function CartScreen() {
       });
 
       clearCart();
-      Alert.alert(
+      alert(
         'Order Placed! 🍛',
-        `Your order #${order.id.slice(-6).toUpperCase()} is confirmed. The kitchen is preparing your fresh meal.`,
+        order.fulfillment === 'pickup'
+          ? `Order #${order.id.slice(-6).toUpperCase()} is confirmed. Pick it up from ${order.partner?.businessName}, ${order.partner?.address}.`
+          : `Order #${order.id.slice(-6).toUpperCase()} is confirmed. The kitchen will deliver it to your address.`,
         [
           {
             text: 'Track Order',
@@ -98,7 +120,7 @@ export default function CartScreen() {
         ],
       );
     } catch (err) {
-      Alert.alert('Order Failed', err instanceof Error ? err.message : 'Please try again');
+      alert('Order Failed', err instanceof Error ? err.message : 'Please try again');
     } finally {
       setPlacingOrder(false);
     }
@@ -106,33 +128,33 @@ export default function CartScreen() {
 
   if (cartItems.length === 0) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.centerBox}>
-          <Ionicons name="cart-outline" size={56} color={BrandColors.textMuted} />
+      <View style={styles.safe}>
+        <Animated.View entering={FadeIn} style={styles.centerBox}>
+          <Ionicons name="cart-outline" size={56} color={colors.muted} />
           <Text style={styles.emptyTitle}>Your Cart is Empty</Text>
           <Text style={styles.emptySub}>Add hot homestyle thalis from today's menu!</Text>
-          <Pressable style={styles.browseBtn} onPress={() => router.back()}>
+          <Tap style={styles.browseBtn} onPress={() => router.back()}>
             <Text style={styles.browseBtnText}>Browse Daily Tiffins</Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
+          </Tap>
+        </Animated.View>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+    <View style={styles.safe}>
+      <FormScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} automaticallyAdjustKeyboardInsets>
         {/* Kitchen Header */}
-        <View style={styles.kitchenHeader}>
-          <Ionicons name="restaurant" size={18} color={BrandColors.primary} />
+        <Animated.View entering={enter(0)} style={styles.kitchenHeader}>
+          <Ionicons name="restaurant" size={18} color={colors.brand} />
           <Text style={styles.kitchenName}>{cartItems[0].kitchenName}</Text>
-        </View>
+        </Animated.View>
 
         {/* Cart Items List */}
-        <View style={styles.card}>
+        <Animated.View entering={enter(1)} layout={layout} style={styles.card}>
           <Text style={styles.cardHeading}>Items in Cart</Text>
           {cartItems.map((cartItem) => (
-            <View key={cartItem.item.id} style={styles.itemRow}>
+            <Animated.View key={cartItem.item.id} exiting={FadeOut} layout={layout} style={styles.itemRow}>
               <View style={{ flex: 1, paddingRight: 8 }}>
                 <Text style={styles.itemName}>{cartItem.item.name}</Text>
                 <Text style={styles.itemPrice}>
@@ -158,15 +180,47 @@ export default function CartScreen() {
                   <Text style={styles.stepBtnText}>+</Text>
                 </Pressable>
               </View>
-            </View>
+            </Animated.View>
           ))}
-        </View>
+        </Animated.View>
+
+        {/* Delivery or Pickup */}
+        <Animated.View entering={enter(2)} style={styles.card}>
+          <Text style={styles.cardHeading}>Delivery or Pickup</Text>
+          <View style={styles.slotToggleRow}>
+            {(['delivery', 'pickup'] as const).map((option) => (
+              <Tap
+                key={option}
+                disabled={!offered[option]}
+                style={[
+                  styles.slotButton,
+                  mode === option && styles.slotButtonActive,
+                  !offered[option] && { opacity: 0.4 },
+                ]}
+                onPress={() => setFulfillment(option)}>
+                <Text style={[styles.slotButtonText, mode === option && styles.slotButtonTextActive]}>
+                  {option === 'delivery'
+                    ? `🛵 Kitchen delivers${search ? ` +₹${search.deliveryFeePaise / 100}` : ''}`
+                    : '🚶 I’ll pick up · Free'}
+                </Text>
+              </Tap>
+            ))}
+          </View>
+          {kitchen ? (
+            <Text style={styles.addrSub}>Kitchen is {kitchen.distanceMeters} m from this address.</Text>
+          ) : search ? (
+            <Text style={styles.noAddrText}>
+              This kitchen isn’t taking orders for this address right now — it may be closed or more than{' '}
+              {search.radiusMeters} m away.
+            </Text>
+          ) : null}
+        </Animated.View>
 
         {/* Meal Slot Selection */}
-        <View style={styles.card}>
+        <Animated.View entering={enter(3)} style={styles.card}>
           <Text style={styles.cardHeading}>Delivery Slot</Text>
           <View style={styles.slotToggleRow}>
-            <Pressable
+            <Tap
               style={[
                 styles.slotButton,
                 mealSlot === 'lunch' && styles.slotButtonActive,
@@ -179,9 +233,9 @@ export default function CartScreen() {
                 ]}>
                 ☀️ Lunch (12:30 - 2 PM)
               </Text>
-            </Pressable>
+            </Tap>
 
-            <Pressable
+            <Tap
               style={[
                 styles.slotButton,
                 mealSlot === 'dinner' && styles.slotButtonActive,
@@ -194,12 +248,12 @@ export default function CartScreen() {
                 ]}>
                 🌙 Dinner (7:30 - 9 PM)
               </Text>
-            </Pressable>
+            </Tap>
           </View>
-        </View>
+        </Animated.View>
 
         {/* Delivery Address */}
-        <View style={styles.card}>
+        <Animated.View entering={enter(4)} style={styles.card}>
           <View style={styles.cardTitleRow}>
             <Text style={styles.cardHeading}>Delivery PG / Hostel</Text>
             <Pressable onPress={() => router.push('/(tabs)/profile')}>
@@ -208,7 +262,7 @@ export default function CartScreen() {
           </View>
 
           {loadingAddr ? (
-            <ActivityIndicator size="small" color={BrandColors.primary} />
+            <ActivityIndicator size="small" color={colors.brand} />
           ) : addresses.length === 0 ? (
             <Text style={styles.noAddrText}>
               No address found. Please add in Profile tab.
@@ -224,24 +278,25 @@ export default function CartScreen() {
                   <Ionicons
                     name={isSelected ? 'radio-button-on' : 'radio-button-off'}
                     size={18}
-                    color={isSelected ? BrandColors.primary : BrandColors.textMuted}
+                    color={isSelected ? colors.brand : colors.muted}
                   />
                   <View style={{ flex: 1, marginLeft: 8 }}>
                     <Text style={styles.addrTitle}>
-                      {addr.pgName || 'PG'} • Room {addr.roomFlat || '204'}
+                      {addr.pgName || 'PG'}
+                      {addr.roomFlat ? ` • Room ${addr.roomFlat}` : ''}
                     </Text>
                     <Text style={styles.addrSub} numberOfLines={1}>
-                      {addr.line1}
+                      {addressPoint(addr) ? addr.line1 : 'No map pin — add this address again from Profile'}
                     </Text>
                   </View>
                 </Pressable>
               );
             })
           )}
-        </View>
+        </Animated.View>
 
         {/* Notes for Kitchen & Delivery */}
-        <View style={styles.card}>
+        <Animated.View entering={enter(5)} style={styles.card}>
           <Text style={styles.cardHeading}>Delivery Note</Text>
           <TextInput
             style={styles.notesInput}
@@ -249,17 +304,17 @@ export default function CartScreen() {
             value={notes}
             onChangeText={setNotes}
           />
-        </View>
+        </Animated.View>
 
         {/* Bill Breakdown */}
-        <View style={styles.card}>
+        <Animated.View entering={enter(6)} style={styles.card}>
           <Text style={styles.cardHeading}>Bill Breakdown</Text>
           <View style={styles.billRow}>
             <Text style={styles.billLabel}>Item Subtotal</Text>
             <Text style={styles.billValue}>₹{subtotalPaise / 100}</Text>
           </View>
           <View style={styles.billRow}>
-            <Text style={styles.billLabel}>Delivery Fee (PG Doorstep)</Text>
+            <Text style={styles.billLabel}>{mode === 'delivery' ? 'Kitchen delivery fee' : 'Self pickup'}</Text>
             <Text style={styles.billValue}>₹{deliveryFeePaise / 100}</Text>
           </View>
           <View style={styles.billRow}>
@@ -270,37 +325,37 @@ export default function CartScreen() {
             <Text style={styles.grandTotalLabel}>To Pay</Text>
             <Text style={styles.grandTotalValue}>₹{grandTotalPaise / 100}</Text>
           </View>
-        </View>
+        </Animated.View>
 
         {/* Checkout Button */}
-        <Pressable
+        <Tap
           style={[styles.placeOrderBtn, placingOrder && { opacity: 0.7 }]}
           onPress={handlePlaceOrder}
           disabled={placingOrder}>
           {placingOrder ? (
-            <ActivityIndicator color="#ffffff" size="small" />
+            <ActivityIndicator color={colors.onDark} size="small" />
           ) : (
             <View style={styles.orderBtnContent}>
               <Text style={styles.orderBtnText}>Confirm Tiffin Order</Text>
               <Text style={styles.orderBtnPrice}>₹{grandTotalPaise / 100} ➔</Text>
             </View>
           )}
-        </Pressable>
+        </Tap>
 
         <View style={{ height: 40 }} />
-      </ScrollView>
-    </SafeAreaView>
+      </FormScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.bg,
   },
   scroll: {
     flex: 1,
-    backgroundColor: '#f8fafc',
+    backgroundColor: colors.bg,
   },
   scrollContent: {
     padding: 16,
@@ -309,7 +364,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#ecfdf5',
+    backgroundColor: colors.brandSoft,
     padding: 12,
     borderRadius: 10,
     marginBottom: 14,
@@ -317,15 +372,14 @@ const styles = StyleSheet.create({
   kitchenName: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#065f46',
+    color: colors.brandDark,
   },
   card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
     padding: 14,
     marginBottom: 14,
+    ...shadow,
   },
   cardTitleRow: {
     flexDirection: 'row',
@@ -336,13 +390,13 @@ const styles = StyleSheet.create({
   cardHeading: {
     fontSize: 14,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
     marginBottom: 10,
   },
   changeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: BrandColors.primary,
+    color: colors.brand,
   },
   itemRow: {
     flexDirection: 'row',
@@ -350,23 +404,23 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#f8fafc',
+    borderBottomColor: colors.bg,
   },
   itemName: {
     fontSize: 14,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
   },
   itemPrice: {
     fontSize: 13,
     fontWeight: '600',
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 2,
   },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: BrandColors.primary,
+    backgroundColor: colors.brand,
     borderRadius: 6,
     paddingHorizontal: 4,
     paddingVertical: 2,
@@ -376,12 +430,12 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   stepBtnText: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 16,
     fontWeight: '800',
   },
   stepCount: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 13,
     fontWeight: '800',
     paddingHorizontal: 4,
@@ -395,21 +449,21 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#cbd5e1',
+    borderColor: colors.line,
     alignItems: 'center',
-    backgroundColor: '#f8fafc',
+    backgroundColor: colors.bg,
   },
   slotButtonActive: {
-    borderColor: BrandColors.primary,
-    backgroundColor: '#ecfdf5',
+    borderColor: colors.brand,
+    backgroundColor: colors.brandSoft,
   },
   slotButtonText: {
     fontSize: 12,
     fontWeight: '600',
-    color: BrandColors.textMuted,
+    color: colors.muted,
   },
   slotButtonTextActive: {
-    color: BrandColors.primaryDark,
+    color: colors.brandDark,
     fontWeight: '800',
   },
   addrSelectRow: {
@@ -418,36 +472,36 @@ const styles = StyleSheet.create({
     padding: 10,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: colors.line,
     marginBottom: 8,
   },
   addrSelectActive: {
-    borderColor: BrandColors.primary,
-    backgroundColor: '#f0fdf4',
+    borderColor: colors.brand,
+    backgroundColor: colors.brandSoft,
   },
   addrTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
   },
   addrSub: {
     fontSize: 11,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 2,
   },
   noAddrText: {
     fontSize: 12,
-    color: BrandColors.textMuted,
+    color: colors.muted,
   },
   notesInput: {
     borderWidth: 1,
-    borderColor: '#cbd5e1',
+    borderColor: colors.line,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 12,
-    color: BrandColors.text,
-    backgroundColor: '#f8fafc',
+    color: colors.text,
+    backgroundColor: colors.bg,
   },
   billRow: {
     flexDirection: 'row',
@@ -456,36 +510,36 @@ const styles = StyleSheet.create({
   },
   billLabel: {
     fontSize: 13,
-    color: BrandColors.textMuted,
+    color: colors.muted,
   },
   billValue: {
     fontSize: 13,
     fontWeight: '600',
-    color: BrandColors.text,
+    color: colors.text,
   },
   grandTotalRow: {
     borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
+    borderTopColor: colors.line,
     marginTop: 8,
     paddingTop: 10,
   },
   grandTotalLabel: {
     fontSize: 15,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
   },
   grandTotalValue: {
     fontSize: 16,
     fontWeight: '800',
-    color: BrandColors.primaryDark,
+    color: colors.brandDark,
   },
   placeOrderBtn: {
-    backgroundColor: BrandColors.primary,
+    backgroundColor: colors.brand,
     borderRadius: 12,
     paddingVertical: 14,
     paddingHorizontal: 20,
     marginTop: 10,
-    shadowColor: BrandColors.primary,
+    shadowColor: colors.brand,
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 4,
@@ -496,12 +550,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   orderBtnText: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 15,
     fontWeight: '800',
   },
   orderBtnPrice: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -514,24 +568,24 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
     marginTop: 14,
   },
   emptySub: {
     fontSize: 13,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 6,
     textAlign: 'center',
   },
   browseBtn: {
-    backgroundColor: BrandColors.primary,
+    backgroundColor: colors.brand,
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 8,
     marginTop: 18,
   },
   browseBtnText: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontWeight: '700',
     fontSize: 14,
   },

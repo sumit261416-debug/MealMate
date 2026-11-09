@@ -1,17 +1,19 @@
-import { OrderStatus } from "@prisma/client";
+import { MealSlotCode, OrderStatus } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
-import {
-  allowedKitchenTransitions,
-  canKitchenTransition,
-} from "../../lib/order-transitions.js";
+import { allowedKitchenTransitions } from "../../lib/order-transitions.js";
 import { prisma } from "../../lib/prisma.js";
 
 const listSchema = z.object({
-  status: z.nativeEnum(OrderStatus).optional(),
-  slot: z.string().optional(),
+  // Comma-separated, e.g. "placed,accepted,preparing,ready" for the live queue.
+  status: z
+    .string()
+    .transform((value) => value.split(","))
+    .pipe(z.array(z.nativeEnum(OrderStatus)))
+    .optional(),
+  slot: z.nativeEnum(MealSlotCode).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
@@ -31,8 +33,8 @@ export function createPartnerOrdersRouter(): Router {
 
       const where = {
         partnerId,
-        ...(query.status ? { status: query.status } : {}),
-        ...(query.slot ? { mealSlot: { code: query.slot as any } } : {}),
+        ...(query.status ? { status: { in: query.status } } : {}),
+        ...(query.slot ? { mealSlot: { code: query.slot } } : {}),
       };
 
       const [total, items] = await Promise.all([
@@ -50,10 +52,9 @@ export function createPartnerOrdersRouter(): Router {
                 line1: true,
                 landmark: true,
                 instructions: true,
+                latitude: true,
+                longitude: true,
               },
-            },
-            deliveryTask: {
-              select: { assigneeName: true, status: true },
             },
           },
           orderBy: { createdAt: "desc" },
@@ -64,7 +65,7 @@ export function createPartnerOrdersRouter(): Router {
 
       const formatted = items.map((o) => ({
         ...o,
-        allowedTransitions: allowedKitchenTransitions(o.status),
+        allowedTransitions: allowedKitchenTransitions(o),
       }));
 
       res.json({
@@ -87,7 +88,6 @@ export function createPartnerOrdersRouter(): Router {
           items: true,
           mealSlot: true,
           address: true,
-          deliveryTask: true,
           statusHistory: { orderBy: { createdAt: "asc" } },
         },
       });
@@ -98,7 +98,7 @@ export function createPartnerOrdersRouter(): Router {
 
       res.json({
         ...order,
-        allowedTransitions: allowedKitchenTransitions(order.status),
+        allowedTransitions: allowedKitchenTransitions(order),
       });
     } catch (error) {
       sendError(res, error);
@@ -118,10 +118,11 @@ export function createPartnerOrdersRouter(): Router {
         throw new AppError(404, "Order not found", "NOT_FOUND");
       }
 
-      if (!canKitchenTransition(existing.status, body.status)) {
+      const allowed = allowedKitchenTransitions(existing);
+      if (!allowed.includes(body.status)) {
         throw new AppError(
           400,
-          `Kitchen cannot transition order from '${existing.status}' to '${body.status}'. Allowed: ${allowedKitchenTransitions(existing.status).join(", ") || "none"}`,
+          `Kitchen cannot transition order from '${existing.status}' to '${body.status}'. Allowed: ${allowed.join(", ") || "none"}`,
           "INVALID_KITCHEN_TRANSITION",
         );
       }
@@ -160,7 +161,7 @@ export function createPartnerOrdersRouter(): Router {
 
       res.json({
         ...updated,
-        allowedTransitions: allowedKitchenTransitions(updated.status),
+        allowedTransitions: allowedKitchenTransitions(updated),
       });
     } catch (error) {
       sendError(res, error);

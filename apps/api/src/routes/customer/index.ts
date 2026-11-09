@@ -1,12 +1,31 @@
+import { FulfillmentType } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 import type { AppConfig } from "../../config.js";
+import { ACTIVE_ORDER_STATUSES, ERASED_USER } from "../../lib/account.js";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
+import { boundingBox, distanceMeters, pointSchema } from "../../lib/geo.js";
+import { getOpsPolicy } from "../../lib/ops-policy.js";
 import { prisma } from "../../lib/prisma.js";
 import { createRequireAuth, requireRoles } from "../../middleware/auth.js";
 
-const createAddressSchema = z.object({
+/** Kitchen details a customer sees once they have ordered (needed for pickup). */
+const orderedKitchenSelect = {
+  id: true,
+  businessName: true,
+  contactPhone: true,
+  address: true,
+  latitude: true,
+  longitude: true,
+} as const;
+
+const nearbySchema = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+});
+
+const createAddressSchema = pointSchema.extend({
   label: z.string().max(50).default("PG / Hostel"),
   pgName: z.string().max(100).optional(),
   roomFlat: z.string().max(50).optional(),
@@ -14,7 +33,6 @@ const createAddressSchema = z.object({
   line2: z.string().max(200).optional(),
   landmark: z.string().max(100).optional(),
   instructions: z.string().max(300).optional(),
-  serviceAreaId: z.string().min(1),
   isDefault: z.boolean().default(true),
 });
 
@@ -22,6 +40,7 @@ const placeOrderSchema = z.object({
   partnerId: z.string().min(1),
   addressId: z.string().min(1),
   mealSlotId: z.string().min(1),
+  fulfillment: z.nativeEnum(FulfillmentType),
   deliveryDate: z.string().optional(), // ISO date or defaults to today
   notes: z.string().max(300).optional(),
   items: z
@@ -52,20 +71,7 @@ export function createCustomerRouter(config: AppConfig): Router {
   // Public / Semi-Public Discovery Endpoints
   // ==========================================
 
-  // 1. Service Areas
-  router.get("/service-areas", async (_req, res) => {
-    try {
-      const areas = await prisma.serviceArea.findMany({
-        where: { isActive: true },
-        orderBy: { name: "asc" },
-      });
-      res.json(areas);
-    } catch (error) {
-      sendError(res, error);
-    }
-  });
-
-  // 2. Meal Slots
+  // 1. Meal Slots
   router.get("/meal-slots", async (_req, res) => {
     try {
       const slots = await prisma.mealSlot.findMany({
@@ -78,87 +84,44 @@ export function createCustomerRouter(config: AppConfig): Router {
     }
   });
 
-  // 3. Kitchens & Menus Discovery (filterable by serviceAreaId)
+  // 2. Kitchens within the service radius of a point. The kitchen's exact
+  // location and contacts are only shared after an order is placed.
   router.get("/kitchens", async (req, res) => {
     try {
-      const serviceAreaId = req.query.serviceAreaId as string | undefined;
+      const { lat, lng } = nearbySchema.parse(req.query);
+      const origin = { latitude: lat, longitude: lng };
+      const policy = await getOpsPolicy();
 
       const kitchens = await prisma.kitchenPartner.findMany({
-        where: {
-          status: "approved",
-          ...(serviceAreaId
-            ? {
-                serviceAreas: {
-                  some: { serviceAreaId },
-                },
-              }
-            : {}),
-        },
-        include: {
-          serviceAreas: {
-            include: { serviceArea: true },
-          },
+        where: { status: "approved", isOpen: true, ...boundingBox(origin, policy.serviceRadiusMeters) },
+        select: {
+          id: true,
+          businessName: true,
+          latitude: true,
+          longitude: true,
+          offersDelivery: true,
+          offersPickup: true,
           menus: {
             where: { isPublished: true },
             include: {
-              items: {
-                where: { isAvailable: true },
-                orderBy: { createdAt: "asc" },
-              },
-            },
-          },
-        },
-        orderBy: { businessName: "asc" },
-      });
-
-      const response = kitchens.map((k) => ({
-        id: k.id,
-        businessName: k.businessName,
-        contactPhone: k.contactPhone,
-        serviceAreas: k.serviceAreas.map((sa) => sa.serviceArea),
-        menus: k.menus,
-        rating: 4.8,
-        deliveryTimeMins: 30,
-      }));
-
-      res.json(response);
-    } catch (error) {
-      sendError(res, error);
-    }
-  });
-
-  // 4. Kitchen Details by ID
-  router.get("/kitchens/:id", async (req, res) => {
-    try {
-      const kitchen = await prisma.kitchenPartner.findFirst({
-        where: { id: req.params.id, status: "approved" },
-        include: {
-          serviceAreas: { include: { serviceArea: true } },
-          menus: {
-            where: { isPublished: true },
-            include: {
-              items: {
-                where: { isAvailable: true },
-                orderBy: { createdAt: "asc" },
-              },
+              items: { where: { isAvailable: true }, orderBy: { createdAt: "asc" } },
             },
           },
         },
       });
-
-      if (!kitchen) {
-        throw new AppError(404, "Kitchen not found or not currently active", "NOT_FOUND");
-      }
 
       res.json({
-        id: kitchen.id,
-        businessName: kitchen.businessName,
-        contactEmail: kitchen.contactEmail,
-        contactPhone: kitchen.contactPhone,
-        serviceAreas: kitchen.serviceAreas.map((sa) => sa.serviceArea),
-        menus: kitchen.menus,
-        rating: 4.8,
-        reviewCount: 42,
+        radiusMeters: policy.serviceRadiusMeters,
+        deliveryFeePaise: policy.deliveryFeePaise,
+        platformFeePaise: policy.platformFeePaise,
+        kitchens: kitchens
+          // The bounding box only matches rows with coordinates.
+          .map(({ latitude, longitude, ...kitchen }) => ({
+            ...kitchen,
+            distanceMeters: distanceMeters(origin, { latitude: latitude!, longitude: longitude! }),
+          }))
+          .filter((kitchen) => kitchen.distanceMeters <= policy.serviceRadiusMeters)
+          .sort((a, b) => a.distanceMeters - b.distanceMeters),
       });
     } catch (error) {
       sendError(res, error);
@@ -169,12 +132,11 @@ export function createCustomerRouter(config: AppConfig): Router {
   // Protected Customer Endpoints
   // ==========================================
 
-  // 5. Addresses (PG / Hostel friendly)
+  // 3. Addresses (PG / Hostel friendly)
   router.get("/addresses", requireAuth, requireCustomer, async (req, res) => {
     try {
       const addresses = await prisma.customerAddress.findMany({
         where: { userId: req.authUser!.id },
-        include: { serviceArea: true },
         orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
       });
       res.json(addresses);
@@ -205,10 +167,10 @@ export function createCustomerRouter(config: AppConfig): Router {
           line2: body.line2?.trim() || null,
           landmark: body.landmark?.trim() || null,
           instructions: body.instructions?.trim() || null,
-          serviceAreaId: body.serviceAreaId,
+          latitude: body.latitude,
+          longitude: body.longitude,
           isDefault: body.isDefault,
         },
-        include: { serviceArea: true },
       });
 
       res.status(201).json(address);
@@ -237,7 +199,7 @@ export function createCustomerRouter(config: AppConfig): Router {
     }
   });
 
-  // 6. Orders
+  // 4. Orders
   router.get("/orders", requireAuth, requireCustomer, async (req, res) => {
     try {
       const orders = await prisma.order.findMany({
@@ -246,12 +208,7 @@ export function createCustomerRouter(config: AppConfig): Router {
           items: true,
           mealSlot: true,
           address: true,
-          partner: {
-            select: { id: true, businessName: true, contactPhone: true },
-          },
-          deliveryTask: {
-            select: { status: true, assigneeName: true },
-          },
+          partner: { select: orderedKitchenSelect },
         },
         orderBy: { createdAt: "desc" },
       });
@@ -270,13 +227,10 @@ export function createCustomerRouter(config: AppConfig): Router {
           items: true,
           mealSlot: true,
           address: true,
-          partner: {
-            select: { id: true, businessName: true, contactPhone: true },
-          },
+          partner: { select: orderedKitchenSelect },
           statusHistory: {
             orderBy: { createdAt: "asc" },
           },
-          deliveryTask: true,
         },
       });
 
@@ -295,20 +249,38 @@ export function createCustomerRouter(config: AppConfig): Router {
       const body = placeOrderSchema.parse(req.body);
       const customerId = req.authUser!.id;
 
-      // Validate address
-      const address = await prisma.customerAddress.findFirst({
-        where: { id: body.addressId, userId: customerId },
-      });
-      if (!address || !address.serviceAreaId) {
-        throw new AppError(400, "Valid delivery address with serviceable area is required", "INVALID_ADDRESS");
+      const [address, partner, mealSlot, policy] = await Promise.all([
+        prisma.customerAddress.findFirst({ where: { id: body.addressId, userId: customerId } }),
+        prisma.kitchenPartner.findFirst({ where: { id: body.partnerId, status: "approved" } }),
+        prisma.mealSlot.findFirst({ where: { id: body.mealSlotId, isActive: true } }),
+        getOpsPolicy(),
+      ]);
+      if (!address || address.latitude === null || address.longitude === null) {
+        throw new AppError(400, "Choose an address with a map location", "INVALID_ADDRESS");
+      }
+      if (!partner || partner.latitude === null || partner.longitude === null) {
+        throw new AppError(404, "Kitchen partner not found or not active", "PARTNER_NOT_FOUND");
+      }
+      if (!partner.isOpen) {
+        throw new AppError(400, "This kitchen is closed right now. Please try another kitchen.", "KITCHEN_CLOSED");
+      }
+      if (!mealSlot) {
+        throw new AppError(400, "This meal slot is not available", "INVALID_MEAL_SLOT");
       }
 
-      // Validate partner
-      const partner = await prisma.kitchenPartner.findFirst({
-        where: { id: body.partnerId, status: "approved" },
-      });
-      if (!partner) {
-        throw new AppError(404, "Kitchen partner not found or not active", "PARTNER_NOT_FOUND");
+      const distance = distanceMeters(
+        { latitude: address.latitude, longitude: address.longitude },
+        { latitude: partner.latitude, longitude: partner.longitude },
+      );
+      if (distance > policy.serviceRadiusMeters) {
+        throw new AppError(
+          400,
+          `This kitchen is ${distance} m away. You can order from kitchens within ${policy.serviceRadiusMeters} m.`,
+          "OUT_OF_RANGE",
+        );
+      }
+      if (!(body.fulfillment === "delivery" ? partner.offersDelivery : partner.offersPickup)) {
+        throw new AppError(400, `This kitchen does not offer ${body.fulfillment}`, "FULFILLMENT_UNAVAILABLE");
       }
 
       // Fetch items and verify they belong to this partner
@@ -341,11 +313,9 @@ export function createCustomerRouter(config: AppConfig): Router {
         };
       });
 
-      // Fees from policy
-      const deliveryFeePaise = 2000; // ₹20
-      const platformFeePaise = 500;  // ₹5
-      const taxPaise = 0;
-      const totalPaise = subtotalPaise + deliveryFeePaise + platformFeePaise + taxPaise;
+      const deliveryFeePaise = body.fulfillment === "delivery" ? policy.deliveryFeePaise : 0;
+      const platformFeePaise = policy.platformFeePaise;
+      const totalPaise = subtotalPaise + deliveryFeePaise + platformFeePaise;
 
       const deliveryDate = body.deliveryDate ? new Date(body.deliveryDate) : new Date();
 
@@ -356,13 +326,13 @@ export function createCustomerRouter(config: AppConfig): Router {
             customerId,
             partnerId: partner.id,
             addressId: address.id,
-            serviceAreaId: address.serviceAreaId!,
-            mealSlotId: body.mealSlotId,
+            mealSlotId: mealSlot.id,
             status: "placed",
+            fulfillment: body.fulfillment,
+            distanceMeters: distance,
             subtotalPaise,
             deliveryFeePaise,
             platformFeePaise,
-            taxPaise,
             totalPaise,
             deliveryDate,
             notes: body.notes?.trim() || null,
@@ -376,19 +346,12 @@ export function createCustomerRouter(config: AppConfig): Router {
                 note: "Order confirmed by customer",
               },
             },
-            deliveryTask: {
-              create: {
-                status: "unassigned",
-              },
-            },
           },
           include: {
             items: true,
             mealSlot: true,
             address: true,
-            partner: {
-              select: { id: true, businessName: true },
-            },
+            partner: { select: orderedKitchenSelect },
           },
         });
 
@@ -410,7 +373,53 @@ export function createCustomerRouter(config: AppConfig): Router {
     }
   });
 
-  // 7. Subscriptions (Weekly / Monthly Plans)
+  // 5. Account deletion (required by the app stores). Customers with order, subscription,
+  // ticket or review history keep those records, so the account is deactivated and
+  // personal data (profile, addresses) erased instead of the row being removed.
+  router.delete("/account", requireAuth, requireRoles("customer"), async (req, res) => {
+    try {
+      const userId = req.authUser!.id;
+      const [activeOrderCount, user] = await Promise.all([
+        prisma.order.count({ where: { customerId: userId, status: { in: ACTIVE_ORDER_STATUSES } } }),
+        prisma.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { _count: { select: { orders: true, subscriptions: true, supportTickets: true, reviews: true } } },
+        }),
+      ]);
+      if (activeOrderCount > 0) {
+        throw new AppError(400, "Wait for your orders in progress to finish before deleting your account.", "ACTIVE_ORDERS");
+      }
+
+      const hasHistory = Object.values(user._count).some((count) => count > 0);
+      if (hasHistory) {
+        await prisma.$transaction([
+          prisma.customerAddress.deleteMany({ where: { userId } }),
+          prisma.subscription.updateMany({
+            where: { customerId: userId, status: { in: ["pending_payment", "active", "paused"] } },
+            data: { status: "cancelled" },
+          }),
+          prisma.user.update({ where: { id: userId }, data: ERASED_USER }),
+        ]);
+      } else {
+        await prisma.user.delete({ where: { id: userId } });
+      }
+
+      await writeAuditLog({
+        actorId: hasHistory ? userId : null,
+        action: "customer.account_deleted",
+        entityType: "user",
+        entityId: userId,
+        metadata: { erased: hasHistory ? "personal_data" : "account" },
+        ip: req.ip,
+      });
+
+      res.json({ success: true });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // 6. Subscriptions (Weekly / Monthly Plans)
   router.get("/subscriptions", requireAuth, requireCustomer, async (req, res) => {
     try {
       const subs = await prisma.subscription.findMany({

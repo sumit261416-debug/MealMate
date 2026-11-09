@@ -1,103 +1,44 @@
-import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform } from 'react-native';
+import { Tabs } from 'expo-router';
+import { colors, shadow, type IconName } from '@mealmate/ui';
 
-import { BrandColors } from '@/constants/Colors';
+const icon =
+  (name: IconName, activeName: IconName) =>
+  ({ focused, size }: { focused: boolean; size: number }) => (
+    <Ionicons name={focused ? activeName : name} size={size} color={focused ? colors.brand : colors.muted} />
+  );
 
 export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: BrandColors.primary,
-        tabBarInactiveTintColor: BrandColors.textMuted,
-        tabBarStyle: {
-          backgroundColor: '#ffffff',
-          borderTopColor: '#e2e8f0',
-          borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 88 : 64,
-          paddingBottom: Platform.OS === 'ios' ? 28 : 10,
-          paddingTop: 8,
-        },
-        tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
-        },
-        headerStyle: {
-          backgroundColor: '#ffffff',
-          shadowColor: 'transparent',
-          elevation: 0,
-          borderBottomWidth: 1,
-          borderBottomColor: '#f1f5f9',
-        },
-        headerTitleStyle: {
-          fontWeight: '700',
-          color: BrandColors.text,
-          fontSize: 18,
-        },
+        tabBarActiveTintColor: colors.brand,
+        tabBarInactiveTintColor: colors.muted,
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
+        tabBarStyle: { backgroundColor: colors.card, borderTopWidth: 0, ...shadow },
+        headerStyle: { backgroundColor: colors.bg },
+        headerShadowVisible: false,
+        headerTitleStyle: { fontSize: 18, fontWeight: '800', color: colors.text },
+        sceneStyle: { backgroundColor: colors.bg },
+        animation: 'shift',
       }}>
       <Tabs.Screen
         name="index"
-        options={{
-          title: 'Daily Tiffin',
-          headerTitle: 'MealMate Tiffins',
-          tabBarIcon: ({ focused }) => (
-            <Ionicons
-              name={focused ? 'restaurant' : 'restaurant-outline'}
-              size={22}
-              color={focused ? BrandColors.primary : BrandColors.textMuted}
-            />
-          ),
-        }}
+        options={{ title: 'Tiffins', headerTitle: 'MealMate', tabBarIcon: icon('restaurant-outline', 'restaurant') }}
       />
       <Tabs.Screen
         name="subscriptions"
-        options={{
-          title: 'Meal Plans',
-          headerTitle: 'Subscriptions & Plans',
-          tabBarIcon: ({ focused }) => (
-            <Ionicons
-              name={focused ? 'calendar' : 'calendar-outline'}
-              size={22}
-              color={focused ? BrandColors.primary : BrandColors.textMuted}
-            />
-          ),
-        }}
+        options={{ title: 'Meal Plans', headerTitle: 'Meal plans', tabBarIcon: icon('calendar-outline', 'calendar') }}
       />
       <Tabs.Screen
         name="orders"
-        options={{
-          title: 'Orders',
-          headerTitle: 'My Orders & Tracking',
-          tabBarIcon: ({ focused }) => (
-            <Ionicons
-              name={focused ? 'receipt' : 'receipt-outline'}
-              size={22}
-              color={focused ? BrandColors.primary : BrandColors.textMuted}
-            />
-          ),
-        }}
+        options={{ title: 'Orders', headerTitle: 'My orders', tabBarIcon: icon('receipt-outline', 'receipt') }}
       />
       <Tabs.Screen
         name="profile"
-        options={{
-          title: 'Account',
-          headerTitle: 'My PG & Profile',
-          tabBarIcon: ({ focused }) => (
-            <Ionicons
-              name={focused ? 'person' : 'person-outline'}
-              size={22}
-              color={focused ? BrandColors.primary : BrandColors.textMuted}
-            />
-          ),
-        }}
+        options={{ title: 'Account', headerTitle: 'My account', tabBarIcon: icon('person-outline', 'person') }}
       />
-      {/* Hide two.tsx legacy tab from tab bar */}
-      <Tabs.Screen
-        name="two"
-        options={{
-          href: null,
-        }}
-      />
+      <Tabs.Screen name="two" options={{ href: null }} />
     </Tabs>
   );
 }

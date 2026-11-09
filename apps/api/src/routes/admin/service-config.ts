@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
+import { getOpsPolicy, opsPolicySchema } from "../../lib/ops-policy.js";
 import { prisma } from "../../lib/prisma.js";
 
 const areaSchema = z.object({
@@ -24,13 +25,6 @@ const slotUpdateSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-const policySchema = z.object({
-  cancellationCutoffMinutes: z.number().int().min(0).max(24 * 60).optional(),
-  refundWindowHours: z.number().int().min(0).max(168).optional(),
-  deliveryFeePaise: z.number().int().min(0).optional(),
-  platformFeePaise: z.number().int().min(0).optional(),
-});
-
 export function createServiceConfigRouter(): Router {
   const router = Router();
 
@@ -39,19 +33,10 @@ export function createServiceConfigRouter(): Router {
       const [serviceAreas, mealSlots, policy] = await Promise.all([
         prisma.serviceArea.findMany({ orderBy: { name: "asc" } }),
         prisma.mealSlot.findMany({ orderBy: { code: "asc" } }),
-        prisma.appSetting.findUnique({ where: { key: "ops_policy" } }),
+        getOpsPolicy(),
       ]);
 
-      res.json({
-        serviceAreas,
-        mealSlots,
-        policy: policy?.value ?? {
-          cancellationCutoffMinutes: 60,
-          refundWindowHours: 24,
-          deliveryFeePaise: 2000,
-          platformFeePaise: 500,
-        },
-      });
+      res.json({ serviceAreas, mealSlots, policy });
     } catch (error) {
       sendError(res, error);
     }
@@ -150,20 +135,8 @@ export function createServiceConfigRouter(): Router {
 
   router.put("/policy", async (req, res) => {
     try {
-      const body = policySchema.parse(req.body);
-      const current = await prisma.appSetting.findUnique({
-        where: { key: "ops_policy" },
-      });
-      const merged = {
-        cancellationCutoffMinutes: 60,
-        refundWindowHours: 24,
-        deliveryFeePaise: 2000,
-        platformFeePaise: 500,
-        ...(typeof current?.value === "object" && current.value !== null
-          ? (current.value as Record<string, unknown>)
-          : {}),
-        ...body,
-      };
+      const body = opsPolicySchema.partial().parse(req.body);
+      const merged = { ...(await getOpsPolicy()), ...body };
 
       const saved = await prisma.appSetting.upsert({
         where: { key: "ops_policy" },

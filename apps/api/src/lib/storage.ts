@@ -31,6 +31,10 @@ export async function writePrivateFile(
   await fs.writeFile(fullPath, contents);
 }
 
+export async function deletePrivateFile(storageKey: string): Promise<void> {
+  await fs.rm(resolvePrivatePath(storageKey), { force: true });
+}
+
 export async function readPrivateFile(storageKey: string): Promise<Buffer> {
   const fullPath = resolvePrivatePath(storageKey);
   return fs.readFile(fullPath);

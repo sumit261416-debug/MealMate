@@ -6,7 +6,8 @@ Daily tiffin marketplace for a bounded NCR pilot.
 
 - **Admin + web:** Next.js (`apps/web`)
 - **API:** Node.js + Express + Prisma + PostgreSQL (`apps/api`)
-- **Mobile (later):** Flutter customer + partner apps
+- **Mobile:** Expo — customer app (`apps/mobile`), kitchen partner app (`apps/partner`)
+- **Shared mobile UI:** `packages/ui` (`@mealmate/ui`) — theme tokens, components, motion helpers (Reanimated) and the bottom-sheet dialog used by both apps
 
 ## Admin panel (Phase 1 + ops polish)
 
@@ -67,7 +68,12 @@ npm run dev:api
 
 # terminal 2
 npm run dev:web
+
+# terminal 3 — kitchen partner app on the iOS simulator
+npm run dev:partner -- --ios
 ```
+
+Partner app login (seed): `kitchen.demo@mealmate.local` with the `ADMIN_BOOTSTRAP_PASSWORD` value.
 
 Open http://localhost:3000/login
 

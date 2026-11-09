@@ -20,6 +20,15 @@ type PartnerDetail = {
   rejectionReason: string | null;
   contactEmail: string | null;
   contactPhone: string | null;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  offersDelivery: boolean;
+  offersPickup: boolean;
+  isOpen: boolean;
+  serviceRadiusMeters: number;
+  nearbyCustomers: number | null;
+  allowedStatuses: string[];
   user: { email: string | null; fullName: string | null; phone: string | null };
   serviceAreas: { serviceArea: { name: string; code: string } }[];
   menus: {
@@ -42,17 +51,47 @@ type PartnerDetail = {
   }[];
 };
 
+/** Buttons for the status changes the API allows (`allowedStatuses`). */
+const STATUS_ACTION: Record<string, { label: string; className: string }> = {
+  under_review: { label: "Mark under review", className: "btn secondary" },
+  approved: { label: "Approve", className: "btn" },
+  rejected: { label: "Reject", className: "btn danger" },
+  suspended: { label: "Suspend", className: "btn danger" },
+};
+
 export default function PartnerDetailPage() {
   const params = useParams<{ id: string }>();
   const [data, setData] = useState<PartnerDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [docBusy, setDocBusy] = useState<string | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
 
   useEffect(() => {
     void adminFetch<PartnerDetail>(`/partners/${params.id}`)
       .then(setData)
       .catch((err: Error) => setError(err.message));
   }, [params.id]);
+
+  async function setStatus(next: string) {
+    let rejectionReason: string | undefined;
+    if (next === "rejected") {
+      rejectionReason = window.prompt("Rejection reason (shown to the partner)")?.trim();
+      if (!rejectionReason) return;
+    }
+    setStatusBusy(true);
+    setError(null);
+    try {
+      await adminFetch(`/partners/${params.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: next, rejectionReason }),
+      });
+      setData(await adminFetch<PartnerDetail>(`/partners/${params.id}`));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setStatusBusy(false);
+    }
+  }
 
   async function openSecureDocument(docId: string) {
     setDocBusy(docId);
@@ -74,11 +113,24 @@ export default function PartnerDetailPage() {
     <div>
       <PageHeader
         title={data?.businessName ?? "Partner"}
-        description="Partner profile, menus, and document metadata."
+        description="Check the location, documents and menu before approving."
         actions={
-          <Link className="btn secondary" href="/admin/partners">
-            Back to list
-          </Link>
+          <>
+            {data?.allowedStatuses.map((next) => (
+              <button
+                key={next}
+                className={STATUS_ACTION[next].className}
+                type="button"
+                disabled={statusBusy}
+                onClick={() => void setStatus(next)}
+              >
+                {next === "approved" && data.status === "suspended" ? "Reactivate" : STATUS_ACTION[next].label}
+              </button>
+            ))}
+            <Link className="btn secondary" href="/admin/partners">
+              Back to list
+            </Link>
+          </>
         }
       />
       {error ? <ErrorBanner message={error} /> : null}
@@ -90,6 +142,12 @@ export default function PartnerDetailPage() {
             <p>
               <Badge tone={partnerTone(data.status)}>{data.status}</Badge>
             </p>
+            {data.status === "draft" ? (
+              <p className="muted">The partner hasn&apos;t finished onboarding and submitted yet.</p>
+            ) : null}
+            {data.status === "approved" ? (
+              <p>Taking orders: {data.isOpen ? "Open now" : "Closed by the partner"}</p>
+            ) : null}
             <p>Owner: {data.user.fullName ?? "—"}</p>
             <p>Email: {data.contactEmail ?? data.user.email}</p>
             <p>Phone: {data.contactPhone ?? data.user.phone}</p>
@@ -101,6 +159,37 @@ export default function PartnerDetailPage() {
               {data.serviceAreas
                 .map((row) => row.serviceArea.name)
                 .join(", ") || "—"}
+            </p>
+          </div>
+          <div className="panel">
+            <h2 style={{ marginTop: 0 }}>Kitchen location</h2>
+            {data.latitude === null || data.longitude === null ? (
+              <p className="muted">
+                Not set yet. The partner sets it from the partner app; approval is
+                blocked until then.
+              </p>
+            ) : (
+              <>
+                <p>{data.address ?? "—"}</p>
+                <p>
+                  <a
+                    href={`https://www.google.com/maps?q=${data.latitude},${data.longitude}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {data.latitude.toFixed(5)}, {data.longitude.toFixed(5)} · View on map
+                  </a>
+                </p>
+                <p>
+                  Customers within {data.serviceRadiusMeters} m:{" "}
+                  <strong>{data.nearbyCustomers}</strong>
+                </p>
+              </>
+            )}
+            <p>
+              Offers: {[data.offersDelivery && "Kitchen delivery", data.offersPickup && "Self pickup"]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           </div>
           <div className="panel">

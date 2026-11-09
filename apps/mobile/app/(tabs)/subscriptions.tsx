@@ -1,26 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
-  Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BrandColors } from '@/constants/Colors';
+import Animated from 'react-native-reanimated';
+import { colors, enter, radius, shadow, Tap, useSheet } from '@mealmate/ui';
 import {
+  addressPoint,
   CustomerAddress,
   CustomerService,
   Kitchen,
-  quickDemoLogin,
   Subscription,
 } from '@/lib/api';
 
 export default function SubscriptionsScreen() {
+  const alert = useSheet();
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [kitchens, setKitchens] = useState<Kitchen[]>([]);
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
@@ -31,14 +30,14 @@ export default function SubscriptionsScreen() {
 
   async function loadData() {
     try {
-      await quickDemoLogin().catch(() => {});
-      const [subs, kList, addrList] = await Promise.all([
+      const [subs, addrList] = await Promise.all([
         CustomerService.getSubscriptions().catch(() => []),
-        CustomerService.getKitchens().catch(() => []),
         CustomerService.getAddresses().catch(() => []),
       ]);
+      const point = addressPoint(addrList.find((a) => a.isDefault) ?? addrList[0]);
+      const search = point ? await CustomerService.getKitchens(point).catch(() => null) : null;
       setSubscriptions(subs);
-      setKitchens(kList);
+      setKitchens(search?.kitchens ?? []);
       setAddresses(addrList);
     } catch {
       // ignore
@@ -54,7 +53,7 @@ export default function SubscriptionsScreen() {
 
   async function handleSubscribe(planType: 'weekly' | 'monthly') {
     if (kitchens.length === 0 || addresses.length === 0) {
-      Alert.alert(
+      alert(
         'Delivery Address Required',
         'Please make sure you have saved your PG address in your Profile tab.',
       );
@@ -74,20 +73,20 @@ export default function SubscriptionsScreen() {
         startDate: new Date().toISOString(),
       });
 
-      Alert.alert(
+      alert(
         'Subscription Activated! 🎉',
         `Your ${planType === 'weekly' ? '7-Day' : '30-Day'} tiffin plan has started. First meal will be delivered today to ${address.pgName || 'your address'}.`,
       );
       loadData();
     } catch (err) {
-      Alert.alert('Subscription Failed', err instanceof Error ? err.message : 'Please try again');
+      alert('Subscription Failed', err instanceof Error ? err.message : 'Please try again');
     } finally {
       setSubscribing(false);
     }
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -95,20 +94,20 @@ export default function SubscriptionsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadData(); }} />
         }>
         {/* Banner */}
-        <View style={styles.banner}>
+        <Animated.View entering={enter(0)} style={styles.banner}>
           <Text style={styles.bannerTag}>BACHELOR & PG EXCLUSIVE</Text>
           <Text style={styles.bannerHeading}>Never Worry About Daily Meals Again</Text>
           <Text style={styles.bannerSub}>
             Automated hot homestyle tiffin delivery straight to your PG gate or room flat. Skip or pause any day before 10 AM.
           </Text>
-        </View>
+        </Animated.View>
 
         {/* Active Subscriptions Section */}
         {subscriptions.length > 0 && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Active Meal Plans</Text>
-            {subscriptions.map((sub) => (
-              <View key={sub.id} style={styles.activeSubCard}>
+            {subscriptions.map((sub, i) => (
+              <Animated.View key={sub.id} entering={enter(i + 1)} style={styles.activeSubCard}>
                 <View style={styles.subHeaderRow}>
                   <View>
                     <Text style={styles.subPlanName}>
@@ -141,23 +140,23 @@ export default function SubscriptionsScreen() {
                 </View>
 
                 <View style={styles.actionRow}>
-                  <Pressable
+                  <Tap
                     style={styles.skipButton}
                     onPress={() =>
-                      Alert.alert(
+                      alert(
                         'Skip Next Meal',
                         'Meal scheduled for today will be credited back to your balance. Proceed?',
                         [
                           { text: 'Cancel', style: 'cancel' },
-                          { text: 'Skip Today', onPress: () => Alert.alert('Saved', 'Meal skipped and credited!') },
+                          { text: 'Skip Today', onPress: () => alert('Saved', 'Meal skipped and credited!') },
                         ],
                       )
                     }>
-                    <Ionicons name="pause-circle-outline" size={16} color={BrandColors.amber} />
+                    <Ionicons name="pause-circle-outline" size={16} color={colors.accent} />
                     <Text style={styles.skipButtonText}>Skip Today's Meal</Text>
-                  </Pressable>
+                  </Tap>
                 </View>
-              </View>
+              </Animated.View>
             ))}
           </View>
         )}
@@ -166,7 +165,7 @@ export default function SubscriptionsScreen() {
         <Text style={styles.sectionTitle}>Choose a Tiffin Plan</Text>
 
         {/* 7-Day Weekly Plan */}
-        <View style={[styles.planCard, selectedPlan === 'weekly' && styles.planCardActive]}>
+        <Animated.View entering={enter(1)} style={[styles.planCard, selectedPlan === 'weekly' && styles.planCardActive]}>
           <View style={styles.planBadgeRow}>
             <Text style={styles.planTypeBadge}>FLEXIBLE TRIAL</Text>
             <Text style={styles.planPrice}>₹693 / week</Text>
@@ -180,22 +179,22 @@ export default function SubscriptionsScreen() {
             <Text style={styles.featureItem}>✓ 1-tap skip if eating out with friends</Text>
             <Text style={styles.featureItem}>✓ No long-term lockin</Text>
           </View>
-          <Pressable
+          <Tap
             style={[styles.subscribeBtn, subscribing && { opacity: 0.7 }]}
             onPress={() => handleSubscribe('weekly')}
             disabled={subscribing}>
             {subscribing ? (
-              <ActivityIndicator color="#ffffff" size="small" />
+              <ActivityIndicator color={colors.onDark} size="small" />
             ) : (
               <Text style={styles.subscribeBtnText}>Activate 7-Day Plan (₹693)</Text>
             )}
-          </Pressable>
-        </View>
+          </Tap>
+        </Animated.View>
 
         {/* 30-Day Monthly Plan */}
-        <View style={[styles.planCard, selectedPlan === 'monthly' && styles.planCardActive]}>
+        <Animated.View entering={enter(2)} style={[styles.planCard, selectedPlan === 'monthly' && styles.planCardActive]}>
           <View style={styles.planBadgeRow}>
-            <Text style={[styles.planTypeBadge, { backgroundColor: '#fef3c7', color: '#b45309' }]}>
+            <Text style={[styles.planTypeBadge, { backgroundColor: colors.accentSoft, color: colors.accent }]}>
               BEST VALUE • 15% OFF
             </Text>
             <Text style={styles.planPrice}>₹2,670 / mo</Text>
@@ -209,57 +208,57 @@ export default function SubscriptionsScreen() {
             <Text style={styles.featureItem}>✓ Pause anytime for semester breaks or holidays</Text>
             <Text style={styles.featureItem}>✓ Dedicated PG delivery drop at your door</Text>
           </View>
-          <Pressable
-            style={[styles.subscribeBtn, { backgroundColor: '#0f172a' }]}
+          <Tap
+            style={[styles.subscribeBtn, { backgroundColor: colors.brandDark }]}
             onPress={() => handleSubscribe('monthly')}
             disabled={subscribing}>
             {subscribing ? (
-              <ActivityIndicator color="#ffffff" size="small" />
+              <ActivityIndicator color={colors.onDark} size="small" />
             ) : (
               <Text style={styles.subscribeBtnText}>Activate 30-Day Plan (₹2,670)</Text>
             )}
-          </Pressable>
-        </View>
+          </Tap>
+        </Animated.View>
 
         <View style={{ height: 40 }} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.bg,
   },
   scroll: {
     flex: 1,
-    backgroundColor: '#f8fafc',
+    backgroundColor: colors.bg,
   },
   scrollContent: {
     padding: 16,
   },
   banner: {
-    backgroundColor: '#0f172a',
-    borderRadius: 14,
+    backgroundColor: colors.brandDark,
+    borderRadius: radius.lg,
     padding: 18,
     marginBottom: 20,
   },
   bannerTag: {
-    color: '#34d399',
+    color: colors.accentBright,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   bannerHeading: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 19,
     fontWeight: '800',
     marginTop: 6,
     lineHeight: 24,
   },
   bannerSub: {
-    color: '#94a3b8',
+    color: colors.onDarkMuted,
     fontSize: 12,
     marginTop: 6,
     lineHeight: 18,
@@ -270,16 +269,15 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
     marginBottom: 12,
   },
   activeSubCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
     padding: 16,
     marginBottom: 14,
+    ...shadow,
   },
   subHeaderRow: {
     flexDirection: 'row',
@@ -289,16 +287,16 @@ const styles = StyleSheet.create({
   subPlanName: {
     fontSize: 15,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
   },
   subStatusBadge: {
     fontSize: 12,
     fontWeight: '700',
-    color: BrandColors.primary,
+    color: colors.brand,
     marginTop: 4,
   },
   mealsBadge: {
-    backgroundColor: BrandColors.primaryLight,
+    backgroundColor: colors.brandSoft,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 10,
@@ -307,12 +305,12 @@ const styles = StyleSheet.create({
   mealsCount: {
     fontSize: 18,
     fontWeight: '800',
-    color: BrandColors.primaryDark,
+    color: colors.brandDark,
   },
   mealsSub: {
     fontSize: 10,
     fontWeight: '600',
-    color: BrandColors.primaryDark,
+    color: colors.brandDark,
   },
   subProgressRow: {
     marginTop: 14,
@@ -320,17 +318,17 @@ const styles = StyleSheet.create({
   progressBarWrap: {
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#f1f5f9',
+    backgroundColor: colors.line,
     overflow: 'hidden',
   },
   progressBarFill: {
     height: 8,
-    backgroundColor: BrandColors.primary,
+    backgroundColor: colors.brand,
     borderRadius: 4,
   },
   progressText: {
     fontSize: 11,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 4,
     fontWeight: '600',
   },
@@ -342,28 +340,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#fffbeb',
-    borderColor: '#fde68a',
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.accentSoft,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
   },
   skipButtonText: {
-    color: '#b45309',
+    color: colors.accent,
     fontSize: 12,
     fontWeight: '700',
   },
   planCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
     padding: 16,
     marginBottom: 16,
+    ...shadow,
   },
   planCardActive: {
-    borderColor: BrandColors.primary,
+    borderColor: colors.brand,
     borderWidth: 2,
   },
   planBadgeRow: {
@@ -372,8 +369,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   planTypeBadge: {
-    backgroundColor: '#d1fae5',
-    color: '#065f46',
+    backgroundColor: colors.brandSoft,
+    color: colors.brandDark,
     fontSize: 11,
     fontWeight: '800',
     paddingHorizontal: 8,
@@ -383,17 +380,17 @@ const styles = StyleSheet.create({
   planPrice: {
     fontSize: 17,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
   },
   planTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
     marginTop: 8,
   },
   planDesc: {
     fontSize: 12,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 4,
     lineHeight: 18,
   },
@@ -402,22 +399,22 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#f8fafc',
+    borderTopColor: colors.bg,
   },
   featureItem: {
     fontSize: 12,
-    color: '#334155',
+    color: colors.text,
     lineHeight: 16,
   },
   subscribeBtn: {
-    backgroundColor: BrandColors.primary,
+    backgroundColor: colors.brand,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: 'center',
     marginTop: 14,
   },
   subscribeBtnText: {
-    color: '#ffffff',
+    color: colors.onDark,
     fontSize: 14,
     fontWeight: '700',
   },

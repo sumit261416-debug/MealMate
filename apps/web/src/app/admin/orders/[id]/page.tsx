@@ -16,6 +16,8 @@ import {
 type OrderDetail = {
   id: string;
   status: string;
+  fulfillment: "delivery" | "pickup";
+  distanceMeters: number | null;
   totalPaise: number;
   subtotalPaise: number;
   deliveryFeePaise: number;
@@ -110,6 +112,10 @@ export default function OrderDetailPage() {
             </p>
             <p>Customer: {data.customer.fullName ?? data.customer.email}</p>
             <p>Kitchen: {data.partner.businessName}</p>
+            <p>
+              {data.fulfillment === "delivery" ? "Kitchen delivery" : "Self pickup"}
+              {data.distanceMeters === null ? "" : ` · ${data.distanceMeters} m`}
+            </p>
             <p>Slot: {data.mealSlot?.displayName ?? "—"}</p>
             <p>Area: {data.serviceArea?.name ?? "—"}</p>
             <p>Created: {formatDateTime(data.createdAt)}</p>

@@ -6,7 +6,7 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get(ADMIN_TOKEN_COOKIE)?.value;
 
-  if (pathname.startsWith("/admin") || pathname.startsWith("/partner")) {
+  if (pathname.startsWith("/admin")) {
     if (!token) {
       const login = new URL("/login", request.url);
       login.searchParams.set("next", pathname);
@@ -22,5 +22,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/partner/:path*", "/login"],
+  matcher: ["/admin/:path*", "/login"],
 };

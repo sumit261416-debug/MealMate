@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,17 +12,20 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BrandColors } from '@/constants/Colors';
+import Animated from 'react-native-reanimated';
+import { ActionList, colors, enter, FormScrollView, radius, shadow, Tap, useSheet } from '@mealmate/ui';
 import {
+  addressPoint,
   CustomerAddress,
   CustomerService,
-  getCurrentUser,
-  logout,
-  quickDemoLogin,
+  devicePoint,
+  Me,
+  signOut,
 } from '@/lib/api';
 
 export default function ProfileScreen() {
-  const [user, setUser] = useState(getCurrentUser());
+  const alert = useSheet();
+  const [me, setMe] = useState<Me>();
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -39,14 +41,8 @@ export default function ProfileScreen() {
 
   async function loadProfile() {
     try {
-      if (!getCurrentUser()) {
-        await quickDemoLogin().catch(() => {});
-        setUser(getCurrentUser());
-      } else {
-        setUser(getCurrentUser());
-      }
-
-      const list = await CustomerService.getAddresses().catch(() => []);
+      const [profile, list] = await Promise.all([CustomerService.getMe(), CustomerService.getAddresses()]);
+      setMe(profile);
       setAddresses(list);
     } catch {
       // ignore
@@ -60,22 +56,50 @@ export default function ProfileScreen() {
     loadProfile();
   }, []);
 
+  function confirmDeleteAccount() {
+    alert(
+      'Delete your account?',
+      'Your profile and saved addresses will be removed and you will be signed out. Past orders stay in MealMate records. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await CustomerService.deleteAccount();
+              signOut();
+            } catch (err) {
+              alert('Could not delete account', err instanceof Error ? err.message : 'Please try again');
+            }
+          },
+        },
+      ],
+    );
+  }
+
   async function handleAddAddress() {
     if (!line1.trim() || !pgName.trim()) {
-      Alert.alert('Required Fields', 'Please enter your PG / Hostel Name and Area address.');
+      alert('Required Fields', 'Please enter your PG / Hostel Name and Area address.');
       return;
     }
 
     setSaving(true);
     try {
+      // The address is pinned where the customer is; kitchens are matched by distance from it.
+      const point = await devicePoint();
+      if (!point) {
+        alert('Location needed', 'Allow location access so nearby kitchens can deliver to this address.');
+        return;
+      }
       await CustomerService.createAddress({
         label: 'PG',
         pgName: pgName.trim(),
-        roomFlat: roomFlat.trim() || 'Room 101',
+        roomFlat: roomFlat.trim() || undefined,
         line1: line1.trim(),
         landmark: landmark.trim() || undefined,
         instructions: instructions.trim() || undefined,
-        serviceAreaId: 'cmvr11us90005scs76cm2v20g', // Sector 62
+        ...point,
         isDefault: true,
       });
 
@@ -85,17 +109,17 @@ export default function ProfileScreen() {
       setLine1('');
       setLandmark('');
       setInstructions('');
-      Alert.alert('Address Saved', 'Your PG room address has been saved for all future tiffin deliveries.');
+      alert('Address Saved', 'Your PG room address has been saved for all future tiffin deliveries.');
       loadProfile();
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to save address');
+      alert('Error', err instanceof Error ? err.message : 'Failed to save address');
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -103,39 +127,34 @@ export default function ProfileScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadProfile(); }} />
         }>
         {/* User Card */}
-        <View style={styles.userCard}>
+        <Animated.View entering={enter(0)} style={styles.userCard}>
           <View style={styles.userAvatar}>
-            <Ionicons name="person" size={28} color={BrandColors.primary} />
+            <Text style={styles.userInitial}>{me?.fullName?.charAt(0).toUpperCase()}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.userName}>{user?.fullName || 'Demo PG Resident'}</Text>
-            <Text style={styles.userPhone}>+91 99990 00002 • customer.demo@mealmate.local</Text>
-            <View style={styles.residentTag}>
-              <Text style={styles.residentTagText}>🎓 Verified Student / Resident</Text>
-            </View>
+            <Text style={styles.userName}>{me?.fullName}</Text>
+            <Text style={styles.userPhone}>{[me?.phone, me?.email].filter(Boolean).join(' • ')}</Text>
           </View>
-        </View>
+        </Animated.View>
 
         {/* Saved Delivery Addresses */}
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>Saved PG & Hostel Addresses</Text>
-          <Pressable
-            style={styles.addAddrButton}
-            onPress={() => setShowAddAddress(true)}>
-            <Ionicons name="add-circle" size={16} color={BrandColors.primary} />
+          <Tap style={styles.addAddrButton} onPress={() => setShowAddAddress(true)}>
+            <Ionicons name="add-circle" size={16} color={colors.brand} />
             <Text style={styles.addAddrText}>Add New PG</Text>
-          </Pressable>
+          </Tap>
         </View>
 
         {addresses.length === 0 ? (
           <View style={styles.emptyAddressCard}>
-            <Ionicons name="home-outline" size={32} color={BrandColors.textMuted} />
+            <Ionicons name="home-outline" size={32} color={colors.muted} />
             <Text style={styles.emptyAddrTitle}>No Saved PG Address</Text>
             <Text style={styles.emptyAddrSub}>Add your PG / Room number for seamless delivery.</Text>
           </View>
         ) : (
-          addresses.map((addr) => (
-            <View key={addr.id} style={styles.addressCard}>
+          addresses.map((addr, i) => (
+            <Animated.View key={addr.id} entering={enter(i + 1)} style={styles.addressCard}>
               <View style={styles.addrHeaderRow}>
                 <View style={styles.addrTypeBadge}>
                   <Text style={styles.addrTypeText}>
@@ -144,69 +163,79 @@ export default function ProfileScreen() {
                 </View>
               </View>
 
-              <Text style={styles.pgNameText}>{addr.pgName || 'Sunrise PG'}</Text>
-              <Text style={styles.roomFlatText}>
-                Room / Flat: {addr.roomFlat || '204'}
-              </Text>
+              {addr.pgName ? <Text style={styles.pgNameText}>{addr.pgName}</Text> : null}
+              {addr.roomFlat ? (
+                <Text style={styles.roomFlatText}>Room / Flat: {addr.roomFlat}</Text>
+              ) : null}
               <Text style={styles.line1Text}>{addr.line1}</Text>
               {addr.landmark ? (
                 <Text style={styles.landmarkText}>Landmark: {addr.landmark}</Text>
               ) : null}
 
               <View style={styles.localityRow}>
-                <Ionicons name="location" size={13} color={BrandColors.primary} />
-                <Text style={styles.localityText}>Noida Sector 62 (Serviceable Zone)</Text>
+                <Ionicons name="location" size={13} color={colors.brand} />
+                <Text style={styles.localityText}>
+                  {addressPoint(addr) ? 'Location pinned' : 'No map pin — add this address again to order'}
+                </Text>
               </View>
-            </View>
+            </Animated.View>
           ))
         )}
 
         {/* App Info & Settings */}
-        <View style={styles.settingsCard}>
-          <View style={styles.settingRow}>
-            <Ionicons name="shield-checkmark-outline" size={20} color={BrandColors.text} />
-            <Text style={styles.settingLabel}>Food Safety & FSSAI Standards</Text>
-            <Ionicons name="chevron-forward" size={18} color={BrandColors.textMuted} />
-          </View>
-          <View style={styles.settingRow}>
-            <Ionicons name="help-buoy-outline" size={20} color={BrandColors.text} />
-            <Text style={styles.settingLabel}>Customer Support & Ticket</Text>
-            <Ionicons name="chevron-forward" size={18} color={BrandColors.textMuted} />
-          </View>
-          <View style={styles.settingRow}>
-            <Ionicons name="document-text-outline" size={20} color={BrandColors.text} />
-            <Text style={styles.settingLabel}>Cancellation & Skip Policy</Text>
-            <Ionicons name="chevron-forward" size={18} color={BrandColors.textMuted} />
-          </View>
-        </View>
+        <ActionList
+          entering={enter(addresses.length + 1)}
+          style={styles.section}
+          actions={[
+            { icon: 'shield-checkmark-outline', title: 'Food Safety & FSSAI Standards' },
+            { icon: 'help-buoy-outline', title: 'Customer Support & Ticket' },
+            { icon: 'document-text-outline', title: 'Cancellation & Skip Policy' },
+          ]}
+        />
 
-        {/* Demo Fast Login / Switch Button */}
-        <Pressable
-          style={styles.switchButton}
-          onPress={async () => {
-            await quickDemoLogin();
-            loadProfile();
-            Alert.alert('Session Synced', 'Logged in as Demo PG Customer.');
-          }}>
-          <Ionicons name="refresh-circle" size={20} color={BrandColors.primary} />
-          <Text style={styles.switchButtonText}>Sync Demo Account</Text>
-        </Pressable>
+        <ActionList
+          entering={enter(addresses.length + 2)}
+          style={styles.section}
+          actions={[
+            {
+              icon: 'log-out-outline',
+              title: 'Sign out',
+              subtitle: 'You can sign back in anytime',
+              onPress: () =>
+                alert('Sign out?', undefined, [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Sign out', style: 'destructive', onPress: signOut },
+                ]),
+            },
+            {
+              icon: 'trash-outline',
+              title: 'Delete account',
+              subtitle: 'Remove your profile and saved addresses',
+              danger: true,
+              onPress: confirmDeleteAccount,
+            },
+          ]}
+        />
 
         <View style={{ height: 40 }} />
       </ScrollView>
 
       {/* Modal Add Address */}
-      <Modal visible={showAddAddress} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
+      <Modal
+        visible={showAddAddress}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowAddAddress(false)}>
+        <KeyboardAvoidingView behavior="padding" style={styles.modalOverlay}>
           <View style={styles.modalBox}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Add PG / Hostel Address</Text>
               <Pressable onPress={() => setShowAddAddress(false)}>
-                <Ionicons name="close" size={22} color={BrandColors.text} />
+                <Ionicons name="close" size={22} color={colors.text} />
               </Pressable>
             </View>
 
-            <ScrollView style={{ maxHeight: 420 }}>
+            <FormScrollView style={{ maxHeight: 420 }}>
               <Text style={styles.inputLabel}>PG or Hostel Name *</Text>
               <TextInput
                 style={styles.input}
@@ -246,79 +275,42 @@ export default function ProfileScreen() {
                 value={instructions}
                 onChangeText={setInstructions}
               />
-            </ScrollView>
+            </FormScrollView>
 
-            <Pressable
+            <Tap
               style={[styles.saveButton, saving && { opacity: 0.7 }]}
               onPress={handleAddAddress}
               disabled={saving}>
               {saving ? (
-                <ActivityIndicator color="#ffffff" size="small" />
+                <ActivityIndicator color={colors.onDark} size="small" />
               ) : (
                 <Text style={styles.saveButtonText}>Save PG Address</Text>
               )}
-            </Pressable>
+            </Tap>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.bg,
   },
   scroll: {
     flex: 1,
-    backgroundColor: '#f8fafc',
+    backgroundColor: colors.bg,
   },
   scrollContent: {
     padding: 16,
   },
-  userCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    padding: 16,
-    marginBottom: 20,
-  },
-  userAvatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: BrandColors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  userName: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: BrandColors.text,
-  },
-  userPhone: {
-    fontSize: 12,
-    color: BrandColors.textMuted,
-    marginTop: 2,
-  },
-  residentTag: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#ecfdf5',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    marginTop: 6,
-  },
-  residentTagText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#047857',
-  },
+  userCard: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.brandDark, borderRadius: radius.lg, padding: 18, marginBottom: 20, ...shadow },
+  userAvatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.accentBright, alignItems: 'center', justifyContent: 'center' },
+  userInitial: { fontSize: 24, fontWeight: '800', color: colors.brandDark },
+  userName: { fontSize: 19, fontWeight: '800', color: colors.onDark },
+  userPhone: { fontSize: 13, color: colors.onDarkMuted, marginTop: 3 },
   sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -328,7 +320,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
   },
   addAddrButton: {
     flexDirection: 'row',
@@ -338,43 +330,36 @@ const styles = StyleSheet.create({
   addAddrText: {
     fontSize: 13,
     fontWeight: '700',
-    color: BrandColors.primary,
+    color: colors.brand,
   },
   emptyAddressCard: {
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.card,
     padding: 24,
     borderRadius: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: colors.line,
     marginBottom: 16,
   },
   emptyAddrTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
     marginTop: 6,
   },
   emptyAddrSub: {
     fontSize: 12,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 2,
   },
-  addressCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    padding: 14,
-    marginBottom: 12,
-  },
+  addressCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, marginBottom: 12, ...shadow },
   addrHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 6,
   },
   addrTypeBadge: {
-    backgroundColor: '#f1f5f9',
+    backgroundColor: colors.line,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -382,27 +367,27 @@ const styles = StyleSheet.create({
   addrTypeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: BrandColors.textMuted,
+    color: colors.muted,
   },
   pgNameText: {
     fontSize: 15,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
   },
   roomFlatText: {
     fontSize: 13,
     fontWeight: '700',
-    color: BrandColors.primaryDark,
+    color: colors.brandDark,
     marginTop: 2,
   },
   line1Text: {
     fontSize: 12,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 4,
   },
   landmarkText: {
     fontSize: 12,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 2,
   },
   localityRow: {
@@ -412,106 +397,28 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingTop: 6,
     borderTopWidth: 1,
-    borderTopColor: '#f8fafc',
+    borderTopColor: colors.bg,
   },
   localityText: {
     fontSize: 11,
     fontWeight: '600',
-    color: BrandColors.primary,
+    color: colors.brand,
   },
-  settingsCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginTop: 12,
-    overflow: 'hidden',
-  },
-  settingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
-    gap: 12,
-  },
-  settingLabel: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '600',
-    color: BrandColors.text,
-  },
-  switchButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#ffffff',
-    borderWidth: 1.5,
-    borderColor: BrandColors.primary,
-    borderRadius: 10,
-    paddingVertical: 12,
-    marginTop: 20,
-  },
-  switchButtonText: {
-    color: BrandColors.primary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalBox: {
-    backgroundColor: '#ffffff',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: '80%',
-  },
+  section: { marginTop: 14 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(11, 30, 20, 0.45)', justifyContent: 'flex-end' },
+  modalBox: { backgroundColor: colors.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '85%' },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+    borderBottomColor: colors.line,
     marginBottom: 12,
   },
-  modalTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: BrandColors.text,
-  },
-  inputLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: BrandColors.text,
-    marginTop: 10,
-    marginBottom: 4,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    color: BrandColors.text,
-    backgroundColor: '#f8fafc',
-  },
-  saveButton: {
-    backgroundColor: BrandColors.primary,
-    borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  saveButtonText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '700',
-  },
+  modalTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
+  inputLabel: { fontSize: 13, fontWeight: '700', color: colors.muted, marginTop: 12, marginBottom: 6 },
+  input: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 13, fontSize: 16, color: colors.text, backgroundColor: colors.bg },
+  saveButton: { backgroundColor: colors.brand, borderRadius: radius.md, minHeight: 50, justifyContent: 'center', alignItems: 'center', marginTop: 18 },
+  saveButtonText: { color: colors.onDark, fontSize: 16, fontWeight: '700' },
 });

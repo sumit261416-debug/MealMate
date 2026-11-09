@@ -5,13 +5,16 @@
   "workspaces": [
     "apps/api",
     "apps/web",
-    "apps/mobile"
+    "apps/mobile",
+    "apps/partner",
+    "packages/ui"
   ],
   "scripts": {
     "dev:api": "npm run dev --workspace=@mealmate/api",
     "dev:web": "npm run dev --workspace=web",
     "dev:mobile": "npm run start --workspace=@mealmate/mobile",
     "dev:mobile:web": "npm run web --workspace=@mealmate/mobile",
+    "dev:partner": "npm run start --workspace=@mealmate/partner",
     "build": "npm run build --workspace=@mealmate/api && npm run build --workspace=web",
     "lint": "npm run lint --workspace=@mealmate/api && npm run lint --workspace=web",
     "db:migrate": "npm run prisma:migrate --workspace=@mealmate/api",

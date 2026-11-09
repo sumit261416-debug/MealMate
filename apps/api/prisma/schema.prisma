@@ -41,6 +41,11 @@ enum OrderStatus {
   cancelled
 }
 
+enum FulfillmentType {
+  delivery
+  pickup
+}
+
 enum PaymentStatus {
   created
   requires_action
@@ -124,6 +129,8 @@ model CustomerAddress {
   roomFlat       String?  @map("room_flat")
   landmark       String?
   instructions   String?
+  latitude       Float?
+  longitude      Float?
   serviceAreaId  String?  @map("service_area_id")
   isDefault      Boolean  @default(false) @map("is_default")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -134,6 +141,7 @@ model CustomerAddress {
   orders      Order[]
 
   @@index([userId])
+  @@index([latitude, longitude])
   @@map("customer_addresses")
 }
 
@@ -177,6 +185,12 @@ model KitchenPartner {
   contactEmail String?       @map("contact_email")
   status       PartnerStatus @default(draft)
   rejectionReason String?    @map("rejection_reason")
+  address      String?
+  latitude     Float?
+  longitude    Float?
+  offersDelivery Boolean     @default(true) @map("offers_delivery")
+  offersPickup   Boolean     @default(true) @map("offers_pickup")
+  isOpen         Boolean     @default(true) @map("is_open")
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -187,6 +201,7 @@ model KitchenPartner {
   documents    PartnerDocument[]
 
   @@index([status])
+  @@index([latitude, longitude])
   @@map("kitchen_partners")
 }
 
@@ -257,6 +272,8 @@ model Order {
   serviceAreaId   String?     @map("service_area_id")
   mealSlotId      String?     @map("meal_slot_id")
   status          OrderStatus @default(draft)
+  fulfillment     FulfillmentType @default(delivery)
+  distanceMeters  Int?        @map("distance_meters")
   subtotalPaise   Int         @default(0) @map("subtotal_paise")
   deliveryFeePaise Int        @default(0) @map("delivery_fee_paise")
   platformFeePaise Int        @default(0) @map("platform_fee_paise")

@@ -34,21 +34,27 @@ export function createPartnerPayoutsRouter(): Router {
       // Payout breakdown:
       // Partner receives subtotal (food amount) minus platform commission (e.g. platformFeePaise or 10% standard commission)
       const grossSalesPaise = orders.reduce((sum, o) => sum + o.subtotalPaise, 0);
+      // The kitchen delivers its own orders, so it earns the delivery fee.
+      const totalDeliveryFeesPaise = orders.reduce((sum, o) => sum + o.deliveryFeePaise, 0);
       const totalPlatformFeesPaise = orders.reduce(
         (sum, o) => sum + o.platformFeePaise,
         0,
       );
-      const netPayablePaise = Math.max(0, grossSalesPaise - totalPlatformFeesPaise);
+      const netPayablePaise = Math.max(
+        0,
+        grossSalesPaise + totalDeliveryFeesPaise - totalPlatformFeesPaise,
+      );
 
       // Ledger items
       const ledger = orders.map((o) => {
-        const netOrderPaise = o.subtotalPaise - o.platformFeePaise;
+        const netOrderPaise = o.subtotalPaise + o.deliveryFeePaise - o.platformFeePaise;
         return {
           orderId: o.id,
           date: o.createdAt,
           status: o.status,
           itemCount: o.items.reduce((s, i) => s + i.quantity, 0),
           grossAmountPaise: o.subtotalPaise,
+          deliveryFeePaise: o.deliveryFeePaise,
           platformDeductionPaise: o.platformFeePaise,
           netEarningsPaise: netOrderPaise,
         };
@@ -58,6 +64,7 @@ export function createPartnerPayoutsRouter(): Router {
         summary: {
           totalEligibleOrders: orders.length,
           grossSalesPaise,
+          totalDeliveryFeesPaise,
           totalPlatformFeesPaise,
           netPayablePaise,
           payoutStatus: "cycle_pending", // weekly / bi-weekly payout settlement

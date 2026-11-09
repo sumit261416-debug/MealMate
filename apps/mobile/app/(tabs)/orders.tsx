@@ -2,16 +2,32 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BrandColors } from '@/constants/Colors';
-import { CustomerService, Order, quickDemoLogin } from '@/lib/api';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import { colors, enter, PulseDot, radius, shadow } from '@mealmate/ui';
+import { CustomerService, Order } from '@/lib/api';
+
+function liveStatusText({ status, fulfillment }: Order) {
+  switch (status) {
+    case 'placed':
+      return 'Kitchen is reviewing your order';
+    case 'accepted':
+      return 'Kitchen accepted your order';
+    case 'preparing':
+      return 'Chef is cooking fresh rotis & dal';
+    case 'out_for_delivery':
+      return 'Kitchen is on the way to you';
+    default:
+      return fulfillment === 'pickup' ? 'Ready — pick it up from the kitchen' : 'Packed — the kitchen will deliver shortly';
+  }
+}
 
 export default function OrdersScreen() {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -20,7 +36,6 @@ export default function OrdersScreen() {
 
   async function loadOrders() {
     try {
-      await quickDemoLogin().catch(() => {});
       const list = await CustomerService.getOrders();
       setOrders(list);
     } catch {
@@ -62,20 +77,20 @@ export default function OrdersScreen() {
   ];
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       {loading ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={BrandColors.primary} />
+          <ActivityIndicator size="large" color={colors.brand} />
           <Text style={styles.loadingText}>Loading your orders...</Text>
         </View>
       ) : orders.length === 0 ? (
-        <View style={styles.centerBox}>
-          <Ionicons name="receipt-outline" size={48} color={BrandColors.textMuted} />
+        <Animated.View entering={FadeIn} style={styles.centerBox}>
+          <Ionicons name="receipt-outline" size={48} color={colors.muted} />
           <Text style={styles.emptyTitle}>No Orders Placed Yet</Text>
           <Text style={styles.emptySub}>
             Order your first homestyle thali from the Daily Tiffin tab!
           </Text>
-        </View>
+        </Animated.View>
       ) : (
         <FlatList
           data={orders}
@@ -89,7 +104,7 @@ export default function OrdersScreen() {
             const isLive = item.status !== 'delivered' && item.status !== 'cancelled';
 
             return (
-              <View style={[styles.orderCard, isLive && styles.orderCardLive]}>
+              <Animated.View entering={enter(index)} style={[styles.orderCard, isLive && styles.orderCardLive]}>
                 {/* Header */}
                 <View style={styles.cardHeader}>
                   <View>
@@ -115,12 +130,26 @@ export default function OrdersScreen() {
                   </View>
                 </View>
 
+                {item.fulfillment === 'pickup' && item.partner?.address && (
+                  <Pressable
+                    onPress={() =>
+                      Linking.openURL(
+                        `https://www.google.com/maps/dir/?api=1&destination=${item.partner?.latitude},${item.partner?.longitude}`,
+                      )
+                    }>
+                    <Text style={styles.pickupText}>
+                      🚶 Pickup from {item.partner.address} · Open in Maps
+                    </Text>
+                  </Pressable>
+                )}
+
                 {/* Progress Stepper for Live Orders */}
                 {isLive && (
                   <View style={styles.stepperContainer}>
-                    <Text style={styles.liveTrackerHeading}>
-                      ⚡ LIVE STATUS: {item.status === 'placed' ? 'Kitchen is reviewing your order' : item.status === 'accepted' ? 'Kitchen accepted your order' : item.status === 'preparing' ? 'Chef is cooking fresh rotis & dal' : 'Tiffin packed & ready for delivery rider'}
-                    </Text>
+                    <View style={styles.liveHeadingRow}>
+                      <PulseDot color={colors.brand} />
+                      <Text style={styles.liveTrackerHeading}>LIVE STATUS: {liveStatusText(item)}</Text>
+                    </View>
                     <View style={styles.stepperRow}>
                       {steps.map((st, i) => {
                         const isCompleted = i <= currentStep;
@@ -134,7 +163,7 @@ export default function OrdersScreen() {
                               <Ionicons
                                 name={st.icon as any}
                                 size={14}
-                                color={isCompleted ? '#ffffff' : '#94a3b8'}
+                                color={isCompleted ? '#ffffff' : colors.muted}
                               />
                             </View>
                             <Text
@@ -174,23 +203,23 @@ export default function OrdersScreen() {
                   </View>
                   <Text style={styles.totalAmount}>₹{item.totalPaise / 100}</Text>
                 </View>
-              </View>
+              </Animated.View>
             );
           }}
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.bg,
   },
   listContent: {
     padding: 16,
-    backgroundColor: '#f8fafc',
+    backgroundColor: colors.bg,
   },
   centerBox: {
     flex: 1,
@@ -201,34 +230,29 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 10,
     fontSize: 14,
-    color: BrandColors.textMuted,
+    color: colors.muted,
   },
   emptyTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
     marginTop: 12,
   },
   emptySub: {
     fontSize: 12,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 4,
     textAlign: 'center',
   },
   orderCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
     padding: 16,
     marginBottom: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.03,
-    shadowRadius: 5,
-    elevation: 2,
+    ...shadow,
   },
   orderCardLive: {
-    borderColor: BrandColors.primary,
+    borderColor: colors.brand,
     borderWidth: 1.5,
   },
   cardHeader: {
@@ -237,16 +261,22 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+    borderBottomColor: colors.line,
   },
   kitchenTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: BrandColors.text,
+    color: colors.text,
+  },
+  pickupText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.brand,
+    marginBottom: 10,
   },
   orderMeta: {
     fontSize: 11,
-    color: BrandColors.textMuted,
+    color: colors.muted,
     marginTop: 2,
   },
   statusPill: {
@@ -255,32 +285,38 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   statusPillLive: {
-    backgroundColor: '#d1fae5',
+    backgroundColor: colors.brandSoft,
   },
   statusPillDone: {
-    backgroundColor: '#f1f5f9',
+    backgroundColor: colors.line,
   },
   statusPillText: {
     fontSize: 10,
     fontWeight: '800',
   },
   statusTextLive: {
-    color: '#047857',
+    color: colors.brandDark,
   },
   statusTextDone: {
-    color: '#64748b',
+    color: colors.muted,
   },
   stepperContainer: {
-    backgroundColor: '#f0fdf4',
+    backgroundColor: colors.brandSoft,
     padding: 12,
     borderRadius: 10,
     marginTop: 12,
   },
+  liveHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
   liveTrackerHeading: {
+    flex: 1,
     fontSize: 11,
     fontWeight: '700',
-    color: '#15803d',
-    marginBottom: 10,
+    color: colors.brandDark,
   },
   stepperRow: {
     flexDirection: 'row',
@@ -295,21 +331,21 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#cbd5e1',
+    backgroundColor: colors.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepCircleActive: {
-    backgroundColor: BrandColors.primary,
+    backgroundColor: colors.brand,
   },
   stepLabel: {
     fontSize: 9,
-    color: '#94a3b8',
+    color: colors.muted,
     marginTop: 4,
     fontWeight: '600',
   },
   stepLabelActive: {
-    color: BrandColors.primaryDark,
+    color: colors.brandDark,
     fontWeight: '700',
   },
   itemsList: {
@@ -322,12 +358,12 @@ const styles = StyleSheet.create({
   },
   itemName: {
     fontSize: 13,
-    color: '#334155',
+    color: colors.text,
     fontWeight: '600',
   },
   itemPrice: {
     fontSize: 13,
-    color: BrandColors.text,
+    color: colors.text,
     fontWeight: '700',
   },
   cardFooter: {
@@ -336,15 +372,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
+    borderTopColor: colors.line,
   },
   footerAddress: {
     fontSize: 11,
-    color: BrandColors.textMuted,
+    color: colors.muted,
   },
   totalAmount: {
     fontSize: 15,
     fontWeight: '800',
-    color: BrandColors.text,
+    color: colors.text,
   },
 });

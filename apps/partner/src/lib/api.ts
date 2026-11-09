@@ -1,0 +1,157 @@
+import Constants from 'expo-constants';
+
+// In development the API runs on the same machine as Metro, so reuse Metro's host.
+const devHost = Constants.expoConfig?.hostUri?.split(':')[0] ?? 'localhost';
+const API_URL = process.env.EXPO_PUBLIC_API_URL ?? `http://${devHost}:4000/v1`;
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}, token?: string | null): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: {
+      // FormData uploads must let fetch set the multipart boundary.
+      ...(typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ApiError(data.error ?? `Request failed (${response.status})`, response.status);
+  }
+  return data as T;
+}
+
+export type OrderStatus =
+  | 'draft'
+  | 'pending_payment'
+  | 'payment_failed'
+  | 'placed'
+  | 'accepted'
+  | 'preparing'
+  | 'ready'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'cancelled';
+
+export type MealSlotCode = 'breakfast' | 'lunch' | 'dinner';
+
+export type Fulfillment = 'delivery' | 'pickup';
+
+export type Point = { latitude: number; longitude: number };
+
+export type Order = {
+  id: string;
+  status: OrderStatus;
+  fulfillment: Fulfillment;
+  distanceMeters: number | null;
+  createdAt: string;
+  notes: string | null;
+  items: { id: string; nameSnapshot: string; quantity: number }[];
+  mealSlot: { code: MealSlotCode; displayName: string } | null;
+  address: {
+    pgName: string | null;
+    roomFlat: string | null;
+    line1: string;
+    landmark: string | null;
+    instructions: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  } | null;
+  allowedTransitions: OrderStatus[];
+};
+
+export type OrderPage = { total: number; items: Order[] };
+
+export type Dashboard = {
+  partner: {
+    businessName: string;
+    status: string;
+    rejectionReason: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    isOpen: boolean;
+  };
+  dishCount: number;
+  hasFssai: boolean;
+  counts: {
+    needsAcceptance: number;
+    accepted: number;
+    cooking: number;
+    readyForPickup: number;
+    outForDelivery: number;
+    activeSubscriptions: number;
+    todayMealsCount: number;
+    todayGrossPaise: number;
+  };
+  ordersBySlot: { code: MealSlotCode; displayName: string; openOrders: number }[];
+};
+
+export type MenuItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  pricePaise: number;
+  isVeg: boolean;
+  allergens: string | null;
+  dailyCapacity: number | null;
+  isAvailable: boolean;
+};
+
+export type Menu = { id: string; title: string; isPublished: boolean; items: MenuItem[] };
+
+export type Payouts = {
+  summary: {
+    totalEligibleOrders: number;
+    grossSalesPaise: number;
+    totalDeliveryFeesPaise: number;
+    totalPlatformFeesPaise: number;
+    netPayablePaise: number;
+    nextSettlementDate: string;
+  };
+  ledger: {
+    orderId: string;
+    date: string;
+    status: OrderStatus;
+    itemCount: number;
+    netEarningsPaise: number;
+  }[];
+};
+
+export type Profile = {
+  businessName: string;
+  status: string;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  offersDelivery: boolean;
+  offersPickup: boolean;
+  user: { fullName: string | null; email: string | null; phone: string | null };
+  documents: PartnerDocument[];
+};
+
+export type DocumentType = 'fssai' | 'id_proof';
+
+export type PartnerDocument = { id: string; docType: DocumentType; originalName: string | null };
+
+export type Subscriptions = {
+  summary: { activeCount: number; pausedCount: number; totalRemainingMeals: number };
+  items: {
+    id: string;
+    status: string;
+    mealsTotal: number;
+    mealsRemaining: number;
+    startDate: string;
+    endDate: string | null;
+    customer: { fullName: string | null; phone: string | null };
+  }[];
+};

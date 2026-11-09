@@ -1,10 +1,12 @@
+import { colors, SheetProvider } from '@mealmate/ui';
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useSyncExternalStore } from 'react';
 import 'react-native-reanimated';
 
-import { useColorScheme } from '@/components/useColorScheme';
+import { getAuthToken, subscribeAuth } from '@/lib/api';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -43,22 +45,28 @@ export default function RootLayout() {
 }
 
 function RootLayoutNav() {
-  const colorScheme = useColorScheme();
+  const token = useSyncExternalStore(subscribeAuth, getAuthToken);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="cart"
-          options={{
-            presentation: 'modal',
-            title: 'Review Tiffin Order',
-            headerTintColor: '#059669',
-          }}
-        />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+    <SheetProvider>
+      <StatusBar style="dark" />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: colors.bg },
+          headerShadowVisible: false,
+          headerTintColor: colors.brand,
+          headerTitleStyle: { color: colors.text, fontWeight: '800' },
+          contentStyle: { backgroundColor: colors.bg },
+        }}>
+        <Stack.Protected guard={!!token}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="cart" options={{ presentation: 'modal', title: 'Your order' }} />
+          <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!token}>
+          <Stack.Screen name="login" options={{ headerShown: false }} />
+        </Stack.Protected>
       </Stack>
-    </ThemeProvider>
+    </SheetProvider>
   );
 }

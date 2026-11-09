@@ -1,3 +1,5 @@
+import * as Location from 'expo-location';
+import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 export type RoleName = 'customer' | 'kitchen_partner' | 'admin';
@@ -22,12 +24,9 @@ export type Menu = {
   items: MenuItem[];
 };
 
-export type ServiceArea = {
-  id: string;
-  name: string;
-  code: string;
-  description: string | null;
-};
+export type Point = { latitude: number; longitude: number };
+
+export type Fulfillment = 'delivery' | 'pickup';
 
 export type MealSlot = {
   id: string;
@@ -41,11 +40,17 @@ export type MealSlot = {
 export type Kitchen = {
   id: string;
   businessName: string;
-  contactPhone: string | null;
-  serviceAreas: ServiceArea[];
   menus: Menu[];
-  rating: number;
-  deliveryTimeMins: number;
+  distanceMeters: number;
+  offersDelivery: boolean;
+  offersPickup: boolean;
+};
+
+export type KitchenSearch = {
+  radiusMeters: number;
+  deliveryFeePaise: number;
+  platformFeePaise: number;
+  kitchens: Kitchen[];
 };
 
 export type CustomerAddress = {
@@ -58,9 +63,9 @@ export type CustomerAddress = {
   roomFlat: string | null;
   landmark: string | null;
   instructions: string | null;
-  serviceAreaId: string | null;
+  latitude: number | null;
+  longitude: number | null;
   isDefault: boolean;
-  serviceArea?: ServiceArea | null;
 };
 
 export type OrderItem = {
@@ -81,6 +86,8 @@ export type Order = {
     | 'out_for_delivery'
     | 'delivered'
     | 'cancelled';
+  fulfillment: Fulfillment;
+  distanceMeters: number | null;
   subtotalPaise: number;
   deliveryFeePaise: number;
   platformFeePaise: number;
@@ -90,8 +97,14 @@ export type Order = {
   items: OrderItem[];
   mealSlot?: MealSlot;
   address?: CustomerAddress;
-  partner?: { id: string; businessName: string; contactPhone: string | null };
-  deliveryTask?: { status: string; assigneeName: string | null };
+  partner?: {
+    id: string;
+    businessName: string;
+    contactPhone: string | null;
+    address: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  };
 };
 
 export type Subscription = {
@@ -128,9 +141,10 @@ function getBaseUrl(): string {
 
 export const API_BASE_URL = getBaseUrl();
 
-// Token Management
-let currentToken: string | null = null;
-let currentUser: { id: string; email: string | null; fullName: string | null } | null = null;
+// Session: the token lives in SecureStore so customers stay signed in across launches.
+const TOKEN_KEY = 'customer_token';
+let currentToken: string | null = SecureStore.getItem(TOKEN_KEY);
+let authListeners: (() => void)[] = [];
 
 // Cart State (In-Memory with subscribers)
 let cart: CartItem[] = [];
@@ -195,40 +209,60 @@ export function getCartCount(): number {
   return cart.reduce((acc, c) => acc + c.quantity, 0);
 }
 
-// Authentication Helpers
-export async function customerLogin(email: string, password: string) {
-  const res = await fetch(`${API_BASE_URL}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
+// Authentication
+export type Me = { id: string; email: string | null; fullName: string | null; phone: string | null };
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Failed to login');
-  }
-
-  currentToken = data.accessToken;
-  currentUser = data.user;
-  return data;
-}
-
-export async function quickDemoLogin() {
-  return customerLogin('customer.demo@mealmate.local', 'ChangeMe-Admin-2026!');
+export function subscribeAuth(listener: () => void) {
+  authListeners.push(listener);
+  return () => {
+    authListeners = authListeners.filter((l) => l !== listener);
+  };
 }
 
 export function getAuthToken(): string | null {
   return currentToken;
 }
 
-export function getCurrentUser() {
-  return currentUser;
+function setToken(token: string | null) {
+  currentToken = token;
+  void (token ? SecureStore.setItemAsync(TOKEN_KEY, token) : SecureStore.deleteItemAsync(TOKEN_KEY));
+  authListeners.forEach((l) => l());
 }
 
-export function logout() {
-  currentToken = null;
-  currentUser = null;
+async function startSession(path: string, body: object) {
+  const data = await apiFetch<{ accessToken: string; user: { roles: string[] } }>(path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+  if (!data.user.roles.includes('customer')) {
+    throw new Error('Please sign in with a customer account.');
+  }
+  setToken(data.accessToken);
+}
+
+export const signIn = (email: string, password: string) => startSession('/auth/login', { email, password });
+
+export const signUp = (input: { fullName: string; email: string; phone: string; password: string }) =>
+  startSession('/auth/customer/signup', input);
+
+export function signOut() {
   clearCart();
+  setToken(null);
+}
+
+/** Device GPS position, or null if the customer denies location access. */
+export async function devicePoint(): Promise<Point | null> {
+  const { granted } = await Location.requestForegroundPermissionsAsync();
+  if (!granted) return null;
+  const { coords } = await Location.getCurrentPositionAsync();
+  return { latitude: coords.latitude, longitude: coords.longitude };
+}
+
+/** Map pin of a saved address; addresses saved before pins existed have none. */
+export function addressPoint(address?: CustomerAddress): Point | null {
+  return address?.latitude != null && address.longitude != null
+    ? { latitude: address.latitude, longitude: address.longitude }
+    : null;
 }
 
 // API Fetcher Helper
@@ -249,6 +283,8 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
+    // Expired session or deleted account: return to the sign-in screen.
+    if (response.status === 401 && currentToken) signOut();
     const errorMsg = data?.error || `Request failed with status ${response.status}`;
     throw new Error(errorMsg);
   }
@@ -258,13 +294,11 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
 
 // API Services
 export const CustomerService = {
-  getServiceAreas: () => apiFetch<ServiceArea[]>('/customer/service-areas'),
+  getMe: () => apiFetch<Me>('/auth/me'),
+  deleteAccount: () => apiFetch<{ success: true }>('/customer/account', { method: 'DELETE' }),
   getMealSlots: () => apiFetch<MealSlot[]>('/customer/meal-slots'),
-  getKitchens: (serviceAreaId?: string) =>
-    apiFetch<Kitchen[]>(
-      serviceAreaId ? `/customer/kitchens?serviceAreaId=${serviceAreaId}` : '/customer/kitchens',
-    ),
-  getKitchenDetails: (id: string) => apiFetch<Kitchen>(`/customer/kitchens/${id}`),
+  getKitchens: ({ latitude, longitude }: Point) =>
+    apiFetch<KitchenSearch>(`/customer/kitchens?lat=${latitude}&lng=${longitude}`),
   getAddresses: () => apiFetch<CustomerAddress[]>('/customer/addresses'),
   createAddress: (payload: {
     label?: string;
@@ -273,7 +307,8 @@ export const CustomerService = {
     line1: string;
     landmark?: string;
     instructions?: string;
-    serviceAreaId: string;
+    latitude: number;
+    longitude: number;
     isDefault?: boolean;
   }) =>
     apiFetch<CustomerAddress>('/customer/addresses', {
@@ -286,6 +321,7 @@ export const CustomerService = {
     partnerId: string;
     addressId: string;
     mealSlotId: string;
+    fulfillment: Fulfillment;
     deliveryDate?: string;
     notes?: string;
     items: { menuItemId: string; quantity: number }[];

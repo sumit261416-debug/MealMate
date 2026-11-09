@@ -25,7 +25,6 @@ function PartnersInner() {
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,27 +44,6 @@ function PartnersInner() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  async function setPartnerStatus(id: string, next: string) {
-    let rejectionReason: string | undefined;
-    if (next === "rejected") {
-      rejectionReason =
-        window.prompt("Rejection reason (required)")?.trim() || undefined;
-      if (!rejectionReason) return;
-    }
-    setBusyId(id);
-    try {
-      await adminFetch(`/partners/${id}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: next, rejectionReason }),
-      });
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Update failed");
-    } finally {
-      setBusyId(null);
-    }
-  }
 
   return (
     <div>
@@ -143,40 +121,9 @@ function PartnersInner() {
                     {partner._count.menus} / {partner._count.orders}
                   </td>
                   <td>
-                    <div className="row-actions">
-                      <button
-                        className="btn secondary"
-                        type="button"
-                        disabled={busyId === partner.id}
-                        onClick={() => void setPartnerStatus(partner.id, "under_review")}
-                      >
-                        Review
-                      </button>
-                      <button
-                        className="btn"
-                        type="button"
-                        disabled={busyId === partner.id}
-                        onClick={() => void setPartnerStatus(partner.id, "approved")}
-                      >
-                        Approve
-                      </button>
-                      <button
-                        className="btn danger"
-                        type="button"
-                        disabled={busyId === partner.id}
-                        onClick={() => void setPartnerStatus(partner.id, "rejected")}
-                      >
-                        Reject
-                      </button>
-                      <button
-                        className="btn secondary"
-                        type="button"
-                        disabled={busyId === partner.id}
-                        onClick={() => void setPartnerStatus(partner.id, "suspended")}
-                      >
-                        Suspend
-                      </button>
-                    </div>
+                    <Link className="btn secondary" href={`/admin/partners/${partner.id}`}>
+                      Review
+                    </Link>
                   </td>
                 </tr>
               ))}

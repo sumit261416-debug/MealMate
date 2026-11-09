@@ -4,8 +4,30 @@ import { z } from "zod";
 import type { AppConfig } from "../../config.js";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
+import { boundingBox, distanceMeters, type Point } from "../../lib/geo.js";
+import { getOpsPolicy } from "../../lib/ops-policy.js";
 import { prisma } from "../../lib/prisma.js";
 import { signDocumentAccessToken } from "../../lib/signed-docs.js";
+
+/** Admin status changes. Partners move draft/rejected → submitted themselves from the partner app. */
+const PARTNER_TRANSITIONS: Partial<Record<PartnerStatus, PartnerStatus[]>> = {
+  submitted: ["under_review", "approved", "rejected"],
+  under_review: ["approved", "rejected"],
+  approved: ["suspended"],
+  suspended: ["approved"],
+};
+
+/** Distinct customers with a saved address within the radius — helps admins judge demand before approving. */
+async function countCustomersNear(point: Point, radiusMeters: number): Promise<number> {
+  const addresses = await prisma.customerAddress.findMany({
+    where: boundingBox(point, radiusMeters),
+    select: { userId: true, latitude: true, longitude: true },
+  });
+  const nearby = addresses.filter(
+    (a) => distanceMeters(point, { latitude: a.latitude!, longitude: a.longitude! }) <= radiusMeters,
+  );
+  return new Set(nearby.map((a) => a.userId)).size;
+}
 
 const listSchema = z.object({
   q: z.string().max(100).optional(),
@@ -91,7 +113,22 @@ export function createPartnersRouter(config: AppConfig): Router {
       if (!partner) {
         throw new AppError(404, "Partner not found", "NOT_FOUND");
       }
-      res.json(partner);
+
+      const { serviceRadiusMeters } = await getOpsPolicy();
+      const nearbyCustomers =
+        partner.latitude === null || partner.longitude === null
+          ? null
+          : await countCustomersNear(
+              { latitude: partner.latitude, longitude: partner.longitude },
+              serviceRadiusMeters,
+            );
+
+      res.json({
+        ...partner,
+        serviceRadiusMeters,
+        nearbyCustomers,
+        allowedStatuses: PARTNER_TRANSITIONS[partner.status] ?? [],
+      });
     } catch (error) {
       sendError(res, error);
     }
@@ -145,6 +182,20 @@ export function createPartnersRouter(config: AppConfig): Router {
       });
       if (!existing) {
         throw new AppError(404, "Partner not found", "NOT_FOUND");
+      }
+      if (!(PARTNER_TRANSITIONS[existing.status] ?? []).includes(body.status)) {
+        throw new AppError(
+          400,
+          `Cannot change a kitchen from ${existing.status} to ${body.status}`,
+          "INVALID_TRANSITION",
+        );
+      }
+      if (body.status === "approved" && (existing.latitude === null || existing.longitude === null)) {
+        throw new AppError(
+          400,
+          "Kitchen location is missing. The partner must set it in the partner app before approval.",
+          "LOCATION_REQUIRED",
+        );
       }
 
       const updated = await prisma.kitchenPartner.update({

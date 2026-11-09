@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "MealMate Partner",
+    "slug": "mealmate-partner",
+    "scheme": "mealmate-partner",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        { "locationWhenInUsePermission": "MealMate uses your location to pin your kitchen so nearby customers can order." }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

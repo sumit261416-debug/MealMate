@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
+import { DEFAULT_OPS_POLICY } from "../src/lib/ops-policy.js";
 import { hashPassword } from "../src/lib/password.js";
 import { writePrivateFile } from "../src/lib/storage.js";
 
@@ -89,15 +90,7 @@ async function main() {
   await prisma.appSetting.upsert({
     where: { key: "ops_policy" },
     update: {},
-    create: {
-      key: "ops_policy",
-      value: {
-        cancellationCutoffMinutes: 60,
-        refundWindowHours: 24,
-        deliveryFeePaise: 2000,
-        platformFeePaise: 500,
-      },
-    },
+    create: { key: "ops_policy", value: DEFAULT_OPS_POLICY },
   });
 
   // Demo kitchen partner + customer + order for admin UI
@@ -117,15 +110,22 @@ async function main() {
     },
   });
 
+  // Demo kitchen and customer sit ~570 m apart, inside the default 1 km radius.
+  const kitchenLocation = {
+    address: "B-14, Sector 62, Noida",
+    latitude: 28.6273,
+    longitude: 77.3713,
+  };
   const partner = await prisma.kitchenPartner.upsert({
     where: { userId: partnerUser.id },
-    update: { status: "approved" },
+    update: { status: "approved", ...kitchenLocation },
     create: {
       userId: partnerUser.id,
       businessName: "Ghar Ka Khana — Sector 62",
       contactEmail: "kitchen.demo@mealmate.local",
       contactPhone: "+919999000001",
       status: "approved",
+      ...kitchenLocation,
       serviceAreas: { create: { serviceAreaId: area.id } },
     },
   });
@@ -196,6 +196,8 @@ async function main() {
       pgName: "Sunrise PG",
       roomFlat: "204",
       landmark: "Opposite park",
+      latitude: 28.6301,
+      longitude: 77.3762,
       serviceAreaId: area.id,
       isDefault: true,
     },

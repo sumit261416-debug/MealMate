@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { AppConfig } from "../../config.js";
 import { createRequirePartner } from "../../middleware/partner.js";
 import { createPartnerDashboardRouter } from "./dashboard.js";
+import { createPartnerDocumentsRouter } from "./documents.js";
 import { createPartnerOrdersRouter } from "./orders.js";
 import { createPartnerMenuRouter } from "./menu.js";
 import { createPartnerSubscriptionsRouter } from "./subscriptions.js";
@@ -21,6 +22,7 @@ export function createPartnerRouter(config: AppConfig): Router {
   router.use("/subscriptions", createPartnerSubscriptionsRouter());
   router.use("/payouts", createPartnerPayoutsRouter());
   router.use("/profile", createPartnerProfileRouter());
+  router.use("/documents", createPartnerDocumentsRouter());
 
   return router;
 }

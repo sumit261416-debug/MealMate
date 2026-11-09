@@ -22,6 +22,8 @@ export function createPartnerDashboardRouter(): Router {
         openOrders,
         todayOrders,
         activeSubscriptions,
+        dishCount,
+        fssaiCount,
       ] = await Promise.all([
         prisma.kitchenPartner.findUnique({
           where: { id: partnerId },
@@ -30,7 +32,9 @@ export function createPartnerDashboardRouter(): Router {
             businessName: true,
             status: true,
             rejectionReason: true,
-            serviceAreas: { include: { serviceArea: true } },
+            latitude: true,
+            longitude: true,
+            isOpen: true,
           },
         }),
         prisma.mealSlot.findMany({
@@ -40,7 +44,7 @@ export function createPartnerDashboardRouter(): Router {
         prisma.order.findMany({
           where: {
             partnerId,
-            status: { in: ["placed", "accepted", "preparing", "ready"] },
+            status: { in: ["placed", "accepted", "preparing", "ready", "out_for_delivery"] },
           },
           select: {
             id: true,
@@ -67,12 +71,15 @@ export function createPartnerDashboardRouter(): Router {
             status: "active",
           },
         }),
+        prisma.menuItem.count({ where: { menu: { partnerId } } }),
+        prisma.partnerDocument.count({ where: { partnerId, docType: "fssai" } }),
       ]);
 
       const placedCount = openOrders.filter((o) => o.status === "placed").length;
       const preparingCount = openOrders.filter((o) => o.status === "preparing").length;
       const readyCount = openOrders.filter((o) => o.status === "ready").length;
       const acceptedCount = openOrders.filter((o) => o.status === "accepted").length;
+      const outForDeliveryCount = openOrders.filter((o) => o.status === "out_for_delivery").length;
 
       const ordersBySlot = slots.map((slot) => {
         const slotOrders = openOrders.filter((o) => o.mealSlotId === slot.id);
@@ -94,11 +101,14 @@ export function createPartnerDashboardRouter(): Router {
 
       res.json({
         partner,
+        dishCount,
+        hasFssai: fssaiCount > 0,
         counts: {
           needsAcceptance: placedCount,
           cooking: preparingCount,
           accepted: acceptedCount,
           readyForPickup: readyCount,
+          outForDelivery: outForDeliveryCount,
           activeSubscriptions,
           todayMealsCount,
           todayGrossPaise,

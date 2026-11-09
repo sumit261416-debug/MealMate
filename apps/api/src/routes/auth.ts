@@ -1,17 +1,38 @@
-import { Router } from "express";
+import { Prisma } from "@prisma/client";
+import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import { writeAuditLog } from "../lib/audit.js";
 import { AppError, sendError } from "../lib/errors.js";
-import { verifyPassword } from "../lib/password.js";
+import { hashPassword, verifyPassword } from "../lib/password.js";
 import { prisma } from "../lib/prisma.js";
 import { signAccessToken } from "../lib/tokens.js";
 import { createRequireAuth } from "../middleware/auth.js";
 
+const SESSION_TTL = "30d";
+
 const loginSchema = z.object({
   email: z.string().email().max(255),
   password: z.string().min(1).max(200),
+});
+
+const accountSchema = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  email: z.string().trim().toLowerCase().email().max(255),
+  phone: z.string().trim().regex(/^\+?\d{10,13}$/, "Enter a valid phone number"),
+  password: z.string().min(8).max(200),
+});
+
+const partnerSignupSchema = accountSchema.extend({
+  businessName: z.string().trim().min(2).max(100),
+});
+
+const accountData = async (body: z.infer<typeof accountSchema>) => ({
+  email: body.email,
+  phone: body.phone,
+  fullName: body.fullName,
+  passwordHash: await hashPassword(body.password),
 });
 
 export function createAuthRouter(config: AppConfig): Router {
@@ -76,7 +97,7 @@ export function createAuthRouter(config: AppConfig): Router {
       const accessToken = await signAccessToken(
         { sub: user.id, roles, email: user.email },
         config.JWT_SECRET,
-        "30d",
+        SESSION_TTL,
         audience,
       );
 
@@ -103,6 +124,77 @@ export function createAuthRouter(config: AppConfig): Router {
     }
   });
 
+  const signupLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many sign-up attempts", code: "RATE_LIMITED" },
+  });
+
+  /** Self sign-up for the customer and partner apps. The role is always set here, never by the client. */
+  function signupRoute(
+    role: "customer" | "kitchen_partner",
+    buildUser: (body: unknown) => Promise<Omit<Prisma.UserCreateInput, "roles">>,
+  ) {
+    return async (req: Request, res: Response) => {
+      try {
+        const user = await prisma.user.create({
+          data: { ...(await buildUser(req.body)), roles: { create: { role } } },
+        });
+        const accessToken = await signAccessToken(
+          { sub: user.id, roles: [role], email: user.email },
+          config.JWT_SECRET,
+          SESSION_TTL,
+          role === "customer" ? "mealmate-customer" : "mealmate-partner",
+        );
+
+        await writeAuditLog({
+          actorId: user.id,
+          action: role === "customer" ? "customer.signup" : "partner.signup",
+          entityType: "user",
+          entityId: user.id,
+          ip: req.ip,
+        });
+
+        res.status(201).json({
+          accessToken,
+          user: { id: user.id, email: user.email, fullName: user.fullName, roles: [role] },
+        });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+          sendError(
+            res,
+            new AppError(409, "An account with this email or phone already exists. Sign in instead.", "ACCOUNT_EXISTS"),
+          );
+          return;
+        }
+        sendError(res, error);
+      }
+    };
+  }
+
+  router.post(
+    "/customer/signup",
+    signupLimiter,
+    signupRoute("customer", (body) => accountData(accountSchema.parse(body))),
+  );
+
+  // The kitchen starts in `draft` and is submitted for admin review from the partner app.
+  router.post(
+    "/partner/signup",
+    signupLimiter,
+    signupRoute("kitchen_partner", async (raw) => {
+      const body = partnerSignupSchema.parse(raw);
+      return {
+        ...(await accountData(body)),
+        kitchenPartner: {
+          create: { businessName: body.businessName, contactEmail: body.email, contactPhone: body.phone },
+        },
+      };
+    }),
+  );
+
   router.get("/me", requireAuth, async (req, res) => {
     try {
       const user = await prisma.user.findUnique({
@@ -121,6 +213,7 @@ export function createAuthRouter(config: AppConfig): Router {
         id: user.id,
         email: user.email,
         fullName: user.fullName,
+        phone: user.phone,
         roles: user.roles.map((r) => r.role),
         partner: user.kitchenPartner ?? null,
       });
