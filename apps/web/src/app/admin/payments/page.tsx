@@ -29,9 +29,10 @@ type ListResponse = {
 };
 
 function PaymentsInner() {
-  const { get, setValues } = useQueryState();
+  const { get, setValues, setFilters } = useQueryState();
   const q = get("q");
   const status = get("status");
+  const page = Number(get("page")) || 1;
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,13 +44,14 @@ function PaymentsInner() {
       const params = new URLSearchParams();
       if (q) params.set("q", q);
       if (status) params.set("status", status);
+      if (page > 1) params.set("page", String(page));
       setData(await adminFetch<ListResponse>(`/payments?${params}`));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load");
     } finally {
       setLoading(false);
     }
-  }, [q, status]);
+  }, [q, status, page]);
 
   useEffect(() => {
     void load();
@@ -78,23 +80,25 @@ function PaymentsInner() {
         error={error}
         empty={data && data.items.length === 0 ? "No payments found." : null}
         total={data?.total}
+        page={page}
+        onPage={(next) => setValues({ page: next > 1 ? String(next) : null })}
         toolbar={
           <>
             <input
               className="input"
               placeholder="Search id / provider ref / order"
               defaultValue={q}
-              onBlur={(e) => setValues({ q: e.target.value })}
+              onBlur={(e) => setFilters({ q: e.target.value })}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
-                  setValues({ q: (e.target as HTMLInputElement).value });
+                  setFilters({ q: (e.target as HTMLInputElement).value });
                 }
               }}
             />
             <select
               className="select"
               value={status}
-              onChange={(e) => setValues({ status: e.target.value })}
+              onChange={(e) => setFilters({ status: e.target.value })}
             >
               <option value="">All statuses</option>
               {[

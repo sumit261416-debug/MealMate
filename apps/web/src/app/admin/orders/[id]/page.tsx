@@ -55,6 +55,9 @@ type OrderDetail = {
   } | null;
 };
 
+/** Matches the API: a rider can only be sent while the order is still active. */
+const RIDER_ORDER_STATUSES = ["placed", "accepted", "preparing", "ready", "out_for_delivery"];
+
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
   const [data, setData] = useState<OrderDetail | null>(null);
@@ -74,13 +77,15 @@ export default function OrderDetailPage() {
 
   async function overrideStatus() {
     if (!nextStatus) return;
-    const note = window.prompt("Optional note for status change") ?? undefined;
+    // Cancel aborts the change; an empty answer just means "no note".
+    const note = window.prompt(`Move this order to "${nextStatus}"? Optional note:`);
+    if (note === null) return;
     setBusy(true);
     setError(null);
     try {
       await adminFetch(`/orders/${params.id}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status: nextStatus, note }),
+        body: JSON.stringify({ status: nextStatus, note: note.trim() || undefined }),
       });
       await load();
     } catch (err) {
@@ -89,6 +94,32 @@ export default function OrderDetailPage() {
       setBusy(false);
     }
   }
+
+  async function sendRider() {
+    const assigneeName = window.prompt("Rider / assignee name (leave blank to assign later)");
+    if (assigneeName === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await adminFetch("/deliveries", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId: params.id,
+          assigneeName: assigneeName.trim() || undefined,
+        }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the delivery");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canSendRider =
+    data?.fulfillment === "delivery" &&
+    !data.deliveryTask &&
+    RIDER_ORDER_STATUSES.includes(data.status);
 
   return (
     <div>
@@ -162,8 +193,23 @@ export default function OrderDetailPage() {
                     ? ` · ${data.deliveryTask.assigneeName}`
                     : ""}{" "}
                   ·{" "}
-                  <Link href="/admin/deliveries">Open deliveries</Link>
+                  <Link href={`/admin/deliveries?q=${data.id}`}>Open delivery</Link>
                 </p>
+              ) : null}
+              {canSendRider ? (
+                <div style={{ marginTop: "0.75rem" }}>
+                  <p className="muted" style={{ margin: "0 0 0.5rem" }}>
+                    The kitchen delivers this order itself. Send a MealMate rider instead if needed.
+                  </p>
+                  <button
+                    className="btn secondary"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void sendRider()}
+                  >
+                    Send a rider
+                  </button>
+                </div>
               ) : null}
             </div>
           </div>

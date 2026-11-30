@@ -13,6 +13,7 @@ import { createRefundsRouter } from "./refunds.js";
 import { createDeliveriesRouter } from "./deliveries.js";
 import { createPaymentsRouter } from "./payments.js";
 import { createDocumentsRouter } from "./documents.js";
+import { createAppContentRouter } from "./app-content.js";
 
 export function createAdminRouter(config: AppConfig): Router {
   const router = Router();
@@ -32,6 +33,7 @@ export function createAdminRouter(config: AppConfig): Router {
   router.use("/deliveries", createDeliveriesRouter());
   router.use("/payments", createPaymentsRouter());
   router.use("/documents", createDocumentsRouter(config));
+  router.use("/app-content", createAppContentRouter());
 
   return router;
 }

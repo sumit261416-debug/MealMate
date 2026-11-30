@@ -19,6 +19,7 @@ type NavIcon =
   | "payments"
   | "config"
   | "support"
+  | "content"
   | "audit";
 
 const links: { href: string; label: string; hint: string; icon: NavIcon }[] = [
@@ -32,6 +33,7 @@ const links: { href: string; label: string; hint: string; icon: NavIcon }[] = [
   { href: "/admin/payments", label: "Payments", hint: "Reconcile", icon: "payments" },
   { href: "/admin/service-config", label: "Service config", hint: "Areas & slots", icon: "config" },
   { href: "/admin/support", label: "Support", hint: "Tickets", icon: "support" },
+  { href: "/admin/app-content", label: "App content", hint: "Customer info pages", icon: "content" },
   { href: "/admin/audit", label: "Audit log", hint: "Trail", icon: "audit" },
 ];
 
@@ -124,6 +126,13 @@ function NavGlyph({ name }: { name: NavIcon }) {
           <path d="M7 11V9a5 5 0 0 1 10 0v2" />
           <path d="M5 11h2v6H5a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2zM17 11h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2z" />
           <path d="M12 19v2" />
+        </svg>
+      );
+    case "content":
+      return (
+        <svg {...common}>
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5M9 13h6M9 17h4" />
         </svg>
       );
     case "audit":

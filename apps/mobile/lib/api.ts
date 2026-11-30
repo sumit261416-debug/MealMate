@@ -141,9 +141,23 @@ function getBaseUrl(): string {
 
 export const API_BASE_URL = getBaseUrl();
 
+function getInitialToken(): string | null {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(TOKEN_KEY);
+    }
+    return null;
+  }
+  try {
+    return SecureStore.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
 // Session: the token lives in SecureStore so customers stay signed in across launches.
 const TOKEN_KEY = 'customer_token';
-let currentToken: string | null = SecureStore.getItem(TOKEN_KEY);
+let currentToken: string | null = getInitialToken();
 let authListeners: (() => void)[] = [];
 
 // Cart State (In-Memory with subscribers)
@@ -212,6 +226,26 @@ export function getCartCount(): number {
 // Authentication
 export type Me = { id: string; email: string | null; fullName: string | null; phone: string | null };
 
+/** Account tab info pages; the text is edited by admins, the timings come from the ops policy. */
+export type CustomerContent = {
+  foodSafety: { fssaiLicenseNumber: string; intro: string; points: string[] };
+  support: { phone: string; whatsapp: string; email: string; hours: string; note: string };
+  cancellation: { intro: string; points: string[] };
+  policy: { cancellationCutoffMinutes: number; refundWindowHours: number };
+};
+
+export type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+export type SupportTicket = {
+  id: string;
+  subject: string;
+  body: string;
+  status: TicketStatus;
+  orderId: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export function subscribeAuth(listener: () => void) {
   authListeners.push(listener);
   return () => {
@@ -225,7 +259,17 @@ export function getAuthToken(): string | null {
 
 function setToken(token: string | null) {
   currentToken = token;
-  void (token ? SecureStore.setItemAsync(TOKEN_KEY, token) : SecureStore.deleteItemAsync(TOKEN_KEY));
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (token) {
+        window.localStorage.setItem(TOKEN_KEY, token);
+      } else {
+        window.localStorage.removeItem(TOKEN_KEY);
+      }
+    }
+  } else {
+    void (token ? SecureStore.setItemAsync(TOKEN_KEY, token) : SecureStore.deleteItemAsync(TOKEN_KEY));
+  }
   authListeners.forEach((l) => l());
 }
 
@@ -250,12 +294,17 @@ export function signOut() {
   setToken(null);
 }
 
-/** Device GPS position, or null if the customer denies location access. */
+/** Device GPS position, or null if location access is denied or no fix is available. */
 export async function devicePoint(): Promise<Point | null> {
   const { granted } = await Location.requestForegroundPermissionsAsync();
   if (!granted) return null;
-  const { coords } = await Location.getCurrentPositionAsync();
-  return { latitude: coords.latitude, longitude: coords.longitude };
+  try {
+    const { coords } = await Location.getCurrentPositionAsync();
+    return { latitude: coords.latitude, longitude: coords.longitude };
+  } catch {
+    // Location services off or no fix yet: callers show their own message, not the native error chain.
+    return null;
+  }
 }
 
 /** Map pin of a saved address; addresses saved before pins existed have none. */
@@ -339,6 +388,13 @@ export const CustomerService = {
     startDate: string;
   }) =>
     apiFetch<Subscription>('/customer/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getContent: () => apiFetch<CustomerContent>('/customer/content'),
+  getTickets: () => apiFetch<SupportTicket[]>('/customer/support/tickets'),
+  createTicket: (payload: { subject: string; body: string; orderId?: string }) =>
+    apiFetch<SupportTicket>('/customer/support/tickets', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

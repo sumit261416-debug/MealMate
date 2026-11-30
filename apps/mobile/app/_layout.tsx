@@ -62,6 +62,12 @@ function RootLayoutNav() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="cart" options={{ presentation: 'modal', title: 'Your order' }} />
           <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="food-safety" options={{ title: 'Food Safety & FSSAI', headerBackTitle: 'Account' }} />
+          <Stack.Screen name="support" options={{ title: 'Customer Support', headerBackTitle: 'Back' }} />
+          <Stack.Screen
+            name="cancellation-policy"
+            options={{ title: 'Cancellation & Skip', headerBackTitle: 'Account' }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={!token}>
           <Stack.Screen name="login" options={{ headerShown: false }} />

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { adminFetch } from "@/lib/admin-api";
+import { Pager } from "@/components/AdminListChrome";
 import { formatDateTime } from "@/lib/format";
 import { EmptyState, ErrorBanner, PageHeader } from "@/components/ui";
 
@@ -19,14 +20,16 @@ type ListResponse = { items: Customer[]; total: number };
 
 export default function CustomersPage() {
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
+    if (page > 1) params.set("page", String(page));
     setData(await adminFetch<ListResponse>(`/customers?${params}`));
-  }, [q]);
+  }, [q, page]);
 
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));
@@ -44,7 +47,10 @@ export default function CustomersPage() {
           className="input"
           placeholder="Search name / email / phone"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(1);
+          }}
         />
         <button className="btn secondary" type="button" onClick={() => void load()}>
           Refresh
@@ -82,6 +88,7 @@ export default function CustomersPage() {
             </tbody>
           </table>
           <p className="muted">Total: {data.total}</p>
+          <Pager page={page} total={data.total} onPage={setPage} />
         </div>
       )}
     </div>

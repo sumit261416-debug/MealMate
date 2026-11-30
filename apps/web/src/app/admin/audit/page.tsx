@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { adminFetch } from "@/lib/admin-api";
+import { Pager } from "@/components/AdminListChrome";
 import { formatDateTime } from "@/lib/format";
 import { EmptyState, ErrorBanner, PageHeader } from "@/components/ui";
 
@@ -19,14 +20,16 @@ type ListResponse = { items: AuditRow[]; total: number };
 
 export default function AuditPage() {
   const [entityType, setEntityType] = useState("");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams();
     if (entityType) params.set("entityType", entityType);
+    if (page > 1) params.set("page", String(page));
     setData(await adminFetch<ListResponse>(`/audit?${params}`));
-  }, [entityType]);
+  }, [entityType, page]);
 
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));
@@ -44,7 +47,10 @@ export default function AuditPage() {
           className="input"
           placeholder="Filter entity type e.g. kitchen_partner"
           value={entityType}
-          onChange={(e) => setEntityType(e.target.value)}
+          onChange={(e) => {
+            setEntityType(e.target.value);
+            setPage(1);
+          }}
         />
         <button className="btn secondary" type="button" onClick={() => void load()}>
           Refresh
@@ -84,6 +90,7 @@ export default function AuditPage() {
             </tbody>
           </table>
           <p className="muted">Total: {data.total}</p>
+          <Pager page={page} total={data.total} onPage={setPage} />
         </div>
       )}
     </div>

@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
 import { ActionList, colors, enter, FormScrollView, radius, shadow, Tap, useSheet } from '@mealmate/ui';
@@ -24,6 +25,7 @@ import {
 } from '@/lib/api';
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const alert = useSheet();
   const [me, setMe] = useState<Me>();
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
@@ -89,7 +91,7 @@ export default function ProfileScreen() {
       // The address is pinned where the customer is; kitchens are matched by distance from it.
       const point = await devicePoint();
       if (!point) {
-        alert('Location needed', 'Allow location access so nearby kitchens can deliver to this address.');
+        alert('Location needed', 'Turn on location access so nearby kitchens can deliver to this address.');
         return;
       }
       await CustomerService.createAddress({
@@ -187,9 +189,21 @@ export default function ProfileScreen() {
           entering={enter(addresses.length + 1)}
           style={styles.section}
           actions={[
-            { icon: 'shield-checkmark-outline', title: 'Food Safety & FSSAI Standards' },
-            { icon: 'help-buoy-outline', title: 'Customer Support & Ticket' },
-            { icon: 'document-text-outline', title: 'Cancellation & Skip Policy' },
+            {
+              icon: 'shield-checkmark-outline',
+              title: 'Food Safety & FSSAI Standards',
+              onPress: () => router.push('/food-safety'),
+            },
+            {
+              icon: 'help-buoy-outline',
+              title: 'Customer Support & Ticket',
+              onPress: () => router.push('/support'),
+            },
+            {
+              icon: 'document-text-outline',
+              title: 'Cancellation & Skip Policy',
+              onPress: () => router.push('/cancellation-policy'),
+            },
           ]}
         />
 

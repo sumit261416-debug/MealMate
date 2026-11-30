@@ -37,7 +37,7 @@ export default function HomeScreen() {
   const [selectedSlot, setSelectedSlot] = useState<string>('lunch');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [cartCount, setCartCount] = useState(getCartCount());
   const [cartTotal, setCartTotal] = useState(getCartTotalPaise());
 
@@ -63,14 +63,20 @@ export default function HomeScreen() {
       setDeliverTo(addressPoint(address) ? address : undefined);
       const point = addressPoint(address) ?? (await devicePoint());
       if (!point) {
-        setError('Allow location access or save your address to see kitchens near you.');
+        setError({
+          title: 'Location not available',
+          message: 'Turn on location access or save a delivery address to see kitchens near you.',
+        });
         return;
       }
       const search = await CustomerService.getKitchens(point);
       setKitchens(search.kitchens);
       setRadiusMeters(search.radiusMeters);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load daily tiffins');
+      setError({
+        title: 'Unable to connect',
+        message: err instanceof Error ? err.message : 'Failed to load daily tiffins',
+      });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -114,7 +120,11 @@ export default function HomeScreen() {
       </Animated.View>
 
       {/* Meal Slots Selector */}
-      <View style={styles.slotRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.slotRow}
+        contentContainerStyle={styles.slotRowContent}>
         {['lunch', 'dinner', 'breakfast'].map((slotKey) => {
           const isSelected = selectedSlot === slotKey;
           const label =
@@ -134,7 +144,7 @@ export default function HomeScreen() {
             </Tap>
           );
         })}
-      </View>
+      </ScrollView>
 
       {/* Main Content Area */}
       {loading ? (
@@ -145,8 +155,8 @@ export default function HomeScreen() {
       ) : error ? (
         <Animated.View entering={FadeIn} style={styles.centerBox}>
           <Ionicons name="alert-circle-outline" size={44} color={colors.danger} />
-          <Text style={styles.errorTitle}>Unable to connect</Text>
-          <Text style={styles.errorText}>{error}</Text>
+          <Text style={styles.errorTitle}>{error.title}</Text>
+          <Text style={styles.errorText}>{error.message}</Text>
           <Tap style={styles.retryBtn} onPress={loadData}>
             <Text style={styles.retryBtnText}>Retry</Text>
           </Tap>
@@ -329,13 +339,16 @@ const styles = StyleSheet.create({
     marginLeft: 12,
   },
   slotRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    gap: 8,
+    // A horizontal ScrollView otherwise stretches to fill the column's free height.
+    flexGrow: 0,
     backgroundColor: colors.bg,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
+  },
+  slotRowContent: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 8,
   },
   slotChip: {
     paddingHorizontal: 12,

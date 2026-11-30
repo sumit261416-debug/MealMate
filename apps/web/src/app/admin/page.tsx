@@ -67,7 +67,7 @@ export default function DashboardPage() {
         label: "Pending partners",
         value: data.pendingPartners,
         hint: "Awaiting review",
-        href: "/admin/partners?status=submitted",
+        href: "/admin/partners?status=pending",
         tone: "mm-dash-tone-warn",
       },
       {

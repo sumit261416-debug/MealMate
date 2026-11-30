@@ -6,6 +6,7 @@ import { ACTIVE_ORDER_STATUSES, ERASED_USER } from "../../lib/account.js";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
 import { boundingBox, distanceMeters, pointSchema } from "../../lib/geo.js";
+import { getCustomerContent } from "../../lib/customer-content.js";
 import { getOpsPolicy } from "../../lib/ops-policy.js";
 import { prisma } from "../../lib/prisma.js";
 import { createRequireAuth, requireRoles } from "../../middleware/auth.js";
@@ -61,6 +62,15 @@ const createSubscriptionSchema = z.object({
   startDate: z.string(), // ISO date
   notes: z.string().max(300).optional(),
 });
+
+const createTicketSchema = z.object({
+  subject: z.string().trim().min(3).max(120),
+  body: z.string().trim().min(10).max(2000),
+  orderId: z.string().min(1).optional(),
+});
+
+/** Open tickets a customer can hold at once, so one account cannot flood the support queue. */
+const MAX_OPEN_TICKETS = 5;
 
 export function createCustomerRouter(config: AppConfig): Router {
   const router = Router();
@@ -475,6 +485,102 @@ export function createCustomerRouter(config: AppConfig): Router {
       });
 
       res.status(201).json(sub);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // 7. Account info pages (content edited by admins) and support tickets
+  router.get("/content", requireAuth, requireCustomer, async (_req, res) => {
+    try {
+      const [content, policy] = await Promise.all([getCustomerContent(), getOpsPolicy()]);
+      res.json({
+        ...content,
+        policy: {
+          cancellationCutoffMinutes: policy.cancellationCutoffMinutes,
+          refundWindowHours: policy.refundWindowHours,
+        },
+      });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.get("/support/tickets", requireAuth, requireCustomer, async (req, res) => {
+    try {
+      const tickets = await prisma.supportTicket.findMany({
+        where: { requesterId: req.authUser!.id },
+        select: {
+          id: true,
+          subject: true,
+          body: true,
+          status: true,
+          orderId: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      });
+      res.json(tickets);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/support/tickets", requireAuth, requireCustomer, async (req, res) => {
+    try {
+      const body = createTicketSchema.parse(req.body);
+      const customerId = req.authUser!.id;
+
+      if (body.orderId) {
+        const order = await prisma.order.findFirst({
+          where: { id: body.orderId, customerId },
+          select: { id: true },
+        });
+        if (!order) {
+          throw new AppError(404, "Order not found", "NOT_FOUND");
+        }
+      }
+
+      const openCount = await prisma.supportTicket.count({
+        where: { requesterId: customerId, status: { in: ["open", "in_progress"] } },
+      });
+      if (openCount >= MAX_OPEN_TICKETS) {
+        throw new AppError(
+          429,
+          `You already have ${MAX_OPEN_TICKETS} open tickets. Please wait for our team to respond.`,
+          "TOO_MANY_OPEN_TICKETS",
+        );
+      }
+
+      const ticket = await prisma.supportTicket.create({
+        data: {
+          requesterId: customerId,
+          subject: body.subject,
+          body: body.body,
+          orderId: body.orderId,
+        },
+        select: {
+          id: true,
+          subject: true,
+          body: true,
+          status: true,
+          orderId: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      await writeAuditLog({
+        actorId: customerId,
+        action: "support_ticket.create",
+        entityType: "support_ticket",
+        entityId: ticket.id,
+        ip: req.ip,
+      });
+
+      res.status(201).json(ticket);
     } catch (error) {
       sendError(res, error);
     }

@@ -32,5 +32,16 @@ export function useQueryState() {
     [pathname, router, searchParams],
   );
 
-  return { values, setValues, get: (key: string) => searchParams.get(key) ?? "" };
+  /** Changes list filters and goes back to page 1, but only when a filter value actually changed. */
+  const setFilters = useCallback(
+    (patch: Record<string, string>) => {
+      const changed = Object.entries(patch).some(
+        ([key, value]) => (searchParams.get(key) ?? "") !== value,
+      );
+      if (changed) setValues({ ...patch, page: null });
+    },
+    [searchParams, setValues],
+  );
+
+  return { values, setValues, setFilters, get: (key: string) => searchParams.get(key) ?? "" };
 }

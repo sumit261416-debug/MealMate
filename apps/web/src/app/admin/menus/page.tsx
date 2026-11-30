@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { adminFetch } from "@/lib/admin-api";
+import { Pager } from "@/components/AdminListChrome";
 import { formatInrFromPaise } from "@/lib/format";
 import {
   Badge,
@@ -22,6 +23,7 @@ type ListResponse = { items: MenuRow[]; total: number };
 
 export default function MenusPage() {
   const [published, setPublished] = useState("");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -29,8 +31,10 @@ export default function MenusPage() {
   const load = useCallback(async () => {
     const params = new URLSearchParams();
     if (published) params.set("published", published);
+    if (page > 1) params.set("page", String(page));
     setData(await adminFetch<ListResponse>(`/menus?${params}`));
-  }, [published]);
+    setError(null);
+  }, [published, page]);
 
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));
@@ -62,7 +66,10 @@ export default function MenusPage() {
         <select
           className="select"
           value={published}
-          onChange={(e) => setPublished(e.target.value)}
+          onChange={(e) => {
+            setPublished(e.target.value);
+            setPage(1);
+          }}
         >
           <option value="">All</option>
           <option value="false">Unpublished</option>
@@ -132,6 +139,8 @@ export default function MenusPage() {
               ))}
             </tbody>
           </table>
+          {data.items.length === 0 ? <p className="muted">No menus found.</p> : null}
+          <Pager page={page} total={data.total} onPage={setPage} />
         </div>
       )}
     </div>

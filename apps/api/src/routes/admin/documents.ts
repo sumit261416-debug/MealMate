@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { errors as joseErrors } from "jose";
 import { z } from "zod";
 import type { AppConfig } from "../../config.js";
 import { writeAuditLog } from "../../lib/audit.js";
@@ -6,6 +7,15 @@ import { AppError, sendError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { verifyDocumentAccessToken } from "../../lib/signed-docs.js";
 import { readPrivateFile } from "../../lib/storage.js";
+
+/**
+ * Upload names can hold quotes or non-Latin characters (e.g. the narrow space in macOS screenshot
+ * names), which Node rejects in a raw header. Send an ASCII fallback plus the RFC 5987 UTF-8 name.
+ */
+function inlineDisposition(filename: string): string {
+  const fallback = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
 
 export function createDocumentsRouter(config: AppConfig): Router {
   const router = Router();
@@ -36,15 +46,12 @@ export function createDocumentsRouter(config: AppConfig): Router {
         "Content-Type",
         doc.mimeType ?? "application/octet-stream",
       );
-      res.setHeader(
-        "Content-Disposition",
-        `inline; filename="${doc.originalName ?? "document"}"`,
-      );
+      res.setHeader("Content-Disposition", inlineDisposition(doc.originalName ?? "document"));
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.send(buffer);
     } catch (error) {
-      if (error instanceof Error && error.message.includes("jwt")) {
+      if (error instanceof joseErrors.JOSEError) {
         sendError(res, new AppError(401, "Document link expired or invalid", "UNAUTHENTICATED"));
         return;
       }

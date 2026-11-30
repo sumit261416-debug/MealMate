@@ -31,7 +31,8 @@ async function countCustomersNear(point: Point, radiusMeters: number): Promise<n
 
 const listSchema = z.object({
   q: z.string().max(100).optional(),
-  status: z.nativeEnum(PartnerStatus).optional(),
+  // "pending" covers both review states, matching the dashboard's pending count.
+  status: z.union([z.nativeEnum(PartnerStatus), z.literal("pending")]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
@@ -53,7 +54,11 @@ export function createPartnersRouter(config: AppConfig): Router {
     try {
       const query = listSchema.parse(req.query);
       const where = {
-        ...(query.status ? { status: query.status } : {}),
+        ...(query.status === "pending"
+          ? { status: { in: ["submitted", "under_review"] as PartnerStatus[] } }
+          : query.status
+            ? { status: query.status }
+            : {}),
         ...(query.q
           ? {
               OR: [

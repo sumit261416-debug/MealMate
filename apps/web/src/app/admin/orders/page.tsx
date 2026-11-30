@@ -21,9 +21,10 @@ type OrderRow = {
 type ListResponse = { items: OrderRow[]; total: number };
 
 function OrdersInner() {
-  const { get, setValues } = useQueryState();
+  const { get, setValues, setFilters } = useQueryState();
   const q = get("q");
   const status = get("status");
+  const page = Number(get("page")) || 1;
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -34,6 +35,7 @@ function OrdersInner() {
     try {
       const params = new URLSearchParams();
       if (status) params.set("status", status);
+      if (page > 1) params.set("page", String(page));
       if (q) params.set("q", q);
       setData(await adminFetch<ListResponse>(`/orders?${params}`));
     } catch (err) {
@@ -41,7 +43,7 @@ function OrdersInner() {
     } finally {
       setLoading(false);
     }
-  }, [status, q]);
+  }, [status, q, page]);
 
   useEffect(() => {
     void load();
@@ -58,23 +60,25 @@ function OrdersInner() {
         error={error}
         empty={data && data.items.length === 0 ? "No orders match these filters." : null}
         total={data?.total}
+        page={page}
+        onPage={(next) => setValues({ page: next > 1 ? String(next) : null })}
         toolbar={
           <>
             <input
               className="input"
               placeholder="Search id / email / kitchen"
               defaultValue={q}
-              onBlur={(e) => setValues({ q: e.target.value })}
+              onBlur={(e) => setFilters({ q: e.target.value })}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
-                  setValues({ q: (e.target as HTMLInputElement).value });
+                  setFilters({ q: (e.target as HTMLInputElement).value });
                 }
               }}
             />
             <select
               className="select"
               value={status}
-              onChange={(e) => setValues({ status: e.target.value })}
+              onChange={(e) => setFilters({ status: e.target.value })}
             >
               <option value="">All statuses</option>
               {[
