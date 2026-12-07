@@ -6,6 +6,7 @@ import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
 import { boundingBox, distanceMeters, type Point } from "../../lib/geo.js";
 import { getOpsPolicy } from "../../lib/ops-policy.js";
+import { createResetCode, RESET_CODE_TTL_MINUTES } from "../../lib/password-reset.js";
 import { prisma } from "../../lib/prisma.js";
 import { signDocumentAccessToken } from "../../lib/signed-docs.js";
 
@@ -29,7 +30,7 @@ async function countCustomersNear(point: Point, radiusMeters: number): Promise<n
   return new Set(nearby.map((a) => a.userId)).size;
 }
 
-const listSchema = z.object({
+export const listSchema = z.object({
   q: z.string().max(100).optional(),
   // "pending" covers both review states, matching the dashboard's pending count.
   status: z.union([z.nativeEnum(PartnerStatus), z.literal("pending")]).optional(),
@@ -37,7 +38,7 @@ const listSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
-const statusSchema = z.object({
+export const statusSchema = z.object({
   status: z.enum([
     "under_review",
     "approved",
@@ -170,6 +171,32 @@ export function createPartnersRouter(config: AppConfig): Router {
         expiresInSeconds: 300,
         viewPath: `/v1/admin/documents/view?token=${encodeURIComponent(token)}`,
       });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // The code is shown to the admin once, to read out on a call to the registered number.
+  router.post("/:id/password-reset-code", async (req, res) => {
+    try {
+      const partner = await prisma.kitchenPartner.findUnique({
+        where: { id: req.params.id },
+        select: { id: true, userId: true },
+      });
+      if (!partner) {
+        throw new AppError(404, "Partner not found", "NOT_FOUND");
+      }
+      const code = await createResetCode(partner.userId);
+
+      await writeAuditLog({
+        actorId: req.authUser!.id,
+        action: "partner.password_reset_code",
+        entityType: "kitchen_partner",
+        entityId: partner.id,
+        ip: req.ip,
+      });
+
+      res.status(201).json({ code, expiresInMinutes: RESET_CODE_TTL_MINUTES });
     } catch (error) {
       sendError(res, error);
     }

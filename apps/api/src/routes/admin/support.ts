@@ -5,13 +5,13 @@ import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 
-const listSchema = z.object({
+export const listSchema = z.object({
   status: z.nativeEnum(TicketStatus).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
-const updateSchema = z.object({
+export const updateSchema = z.object({
   status: z.nativeEnum(TicketStatus).optional(),
   priority: z.nativeEnum(TicketPriority).optional(),
   assigneeId: z.string().cuid().nullable().optional(),

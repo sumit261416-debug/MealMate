@@ -1,6 +1,6 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
-import express from "express";
+import express, { type Router } from "express";
 import helmet from "helmet";
 import type { AppConfig } from "./config.js";
 import { createAdminRouter } from "./routes/admin/index.js";
@@ -8,8 +8,10 @@ import { createPartnerRouter } from "./routes/partner/index.js";
 import { createCustomerRouter } from "./routes/customer/index.js";
 import { createAuthRouter } from "./routes/auth.js";
 
-export function createApp(config: AppConfig) {
+export function createApp(config: AppConfig, docs?: Router) {
   const app = express();
+  // "Try it out" in the API docs calls the API from its own origin.
+  const origins = docs ? [...config.corsOrigins, `http://localhost:${config.PORT}`] : config.corsOrigins;
 
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -18,7 +20,7 @@ export function createApp(config: AppConfig) {
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || config.corsOrigins.includes(origin)) {
+        if (!origin || origins.includes(origin)) {
           callback(null, true);
           return;
         }
@@ -33,6 +35,8 @@ export function createApp(config: AppConfig) {
   app.get("/health", (_req, res) => {
     res.json({ status: "ok" });
   });
+
+  if (docs) app.use("/docs", docs);
 
   app.use("/v1/auth", createAuthRouter(config));
   app.use("/v1/admin", createAdminRouter(config));

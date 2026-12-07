@@ -31,14 +31,14 @@ export async function signAccessToken(
 export async function verifyAccessToken(
   token: string,
   secret: string,
-): Promise<AccessTokenPayload> {
+): Promise<AccessTokenPayload & { issuedAt: Date }> {
   const { payload } = await jwtVerify(token, encoder.encode(secret), {
     algorithms: ["HS256"],
     issuer: "mealmate-api",
     audience: ["mealmate-admin", "mealmate-partner", "mealmate-customer"],
   });
 
-  if (!payload.sub || !Array.isArray(payload.roles)) {
+  if (!payload.sub || !payload.iat || !Array.isArray(payload.roles)) {
     throw new Error("Invalid token payload");
   }
 
@@ -46,5 +46,6 @@ export async function verifyAccessToken(
     sub: payload.sub,
     roles: payload.roles as RoleName[],
     email: (payload.email as string | null | undefined) ?? null,
+    issuedAt: new Date(payload.iat * 1000),
   };
 }

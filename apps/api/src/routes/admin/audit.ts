@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sendError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 
-const listSchema = z.object({
+export const listSchema = z.object({
   entityType: z.string().max(60).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),

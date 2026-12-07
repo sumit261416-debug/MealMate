@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import { useState } from 'react';
 import { Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { ActionList, Button, Card, colors, enter, Field, FormScrollView, type IconName, Loading, radius, shadow, useSheet } from '@mealmate/ui';
+import { ActionList, Button, Card, colors, enter, Field, FormScrollView, type IconName, Loading, PRIVACY_URL, radius, shadow, useSheet } from '@mealmate/ui';
 
 import { DocumentsCard } from '@/components/DocumentsCard';
 import type { Point, Profile } from '@/lib/api';
@@ -231,6 +231,7 @@ export default function ProfileScreen() {
 
       <ActionList
         actions={[
+          { icon: 'lock-closed-outline', title: 'Privacy policy', onPress: () => Linking.openURL(PRIVACY_URL) },
           { icon: 'log-out-outline', title: 'Sign out', subtitle: 'Stop live orders on this device', onPress: confirmSignOut },
           {
             icon: 'trash-outline',

@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import { writeAuditLog } from "../lib/audit.js";
 import { AppError, sendError } from "../lib/errors.js";
+import { requestPasswordReset, resetPassword } from "../lib/password-reset.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { prisma } from "../lib/prisma.js";
 import { signAccessToken } from "../lib/tokens.js";
@@ -12,20 +13,26 @@ import { createRequireAuth } from "../middleware/auth.js";
 
 const SESSION_TTL = "30d";
 
-const loginSchema = z.object({
+export const loginSchema = z.object({
   email: z.string().email().max(255),
   password: z.string().min(1).max(200),
 });
 
-const accountSchema = z.object({
+export const accountSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
   email: z.string().trim().toLowerCase().email().max(255),
   phone: z.string().trim().regex(/^\+?\d{10,13}$/, "Enter a valid phone number"),
   password: z.string().min(8).max(200),
 });
 
-const partnerSignupSchema = accountSchema.extend({
+export const partnerSignupSchema = accountSchema.extend({
   businessName: z.string().trim().min(2).max(100),
+});
+
+export const forgotPasswordSchema = accountSchema.pick({ email: true });
+
+export const resetPasswordSchema = accountSchema.pick({ email: true, password: true }).extend({
+  code: z.string().trim().regex(/^\d{8}$/, "Enter the 8-digit code"),
 });
 
 const accountData = async (body: z.infer<typeof accountSchema>) => ({
@@ -194,6 +201,41 @@ export function createAuthRouter(config: AppConfig): Router {
       };
     }),
   );
+
+  const resetLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many attempts. Try again in 15 minutes.", code: "RATE_LIMITED" },
+  });
+
+  // Same answer whether or not the email has an account.
+  router.post("/partner/forgot-password", resetLimiter, async (req, res) => {
+    try {
+      await requestPasswordReset(forgotPasswordSchema.parse(req.body).email);
+      res.json({ success: true });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.post("/partner/reset-password", resetLimiter, async (req, res) => {
+    try {
+      const body = resetPasswordSchema.parse(req.body);
+      const userId = await resetPassword(body.email, body.code, body.password);
+      await writeAuditLog({
+        actorId: userId,
+        action: "partner.password_reset",
+        entityType: "user",
+        entityId: userId,
+        ip: req.ip,
+      });
+      res.json({ success: true });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
 
   router.get("/me", requireAuth, async (req, res) => {
     try {

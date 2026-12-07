@@ -1,23 +1,23 @@
 import "dotenv/config";
-import { PrismaClient } from "@prisma/client";
 import { DEFAULT_OPS_POLICY } from "../src/lib/ops-policy.js";
 import { hashPassword } from "../src/lib/password.js";
+import { prisma } from "../src/lib/prisma.js";
 import { writePrivateFile } from "../src/lib/storage.js";
 
-const prisma = new PrismaClient();
+function requiredPassword(name: string): string {
+  const password = process.env[name];
+  if (!password || password.length < 12) {
+    throw new Error(`Set ${name} in apps/api/.env to at least 12 characters`);
+  }
+  return password;
+}
 
 async function main() {
   const email = (
     process.env.ADMIN_BOOTSTRAP_EMAIL ?? "admin@mealmate.local"
   ).toLowerCase();
-  const password =
-    process.env.ADMIN_BOOTSTRAP_PASSWORD ?? "ChangeMe-Admin-2026!";
-
-  if (password.length < 12) {
-    throw new Error("ADMIN_BOOTSTRAP_PASSWORD must be at least 12 characters");
-  }
-
-  const passwordHash = await hashPassword(password);
+  const passwordHash = await hashPassword(requiredPassword("ADMIN_BOOTSTRAP_PASSWORD"));
+  const demoPasswordHash = await hashPassword(requiredPassword("DEMO_PASSWORD"));
 
   const admin = await prisma.user.upsert({
     where: { email },
@@ -97,13 +97,13 @@ async function main() {
   const partnerUser = await prisma.user.upsert({
     where: { email: "kitchen.demo@mealmate.local" },
     update: {
-      passwordHash,
+      passwordHash: demoPasswordHash,
       isActive: true,
     },
     create: {
       email: "kitchen.demo@mealmate.local",
       fullName: "Demo Kitchen Owner",
-      passwordHash,
+      passwordHash: demoPasswordHash,
       phone: "+919999000001",
       isActive: true,
       roles: { create: { role: "kitchen_partner" } },
@@ -175,13 +175,13 @@ async function main() {
   const customer = await prisma.user.upsert({
     where: { email: "customer.demo@mealmate.local" },
     update: {
-      passwordHash,
+      passwordHash: demoPasswordHash,
       isActive: true,
     },
     create: {
       email: "customer.demo@mealmate.local",
       fullName: "Demo Customer",
-      passwordHash,
+      passwordHash: demoPasswordHash,
       phone: "+919999000002",
       isActive: true,
       roles: { create: { role: "customer" } },
@@ -338,7 +338,7 @@ async function main() {
 
   console.log("Seed complete");
   console.log(`Admin email: ${email}`);
-  console.log("Admin password: (from ADMIN_BOOTSTRAP_PASSWORD or default in .env.example)");
+  console.log("Admin password: the ADMIN_BOOTSTRAP_PASSWORD in apps/api/.env");
   console.log(`Demo menu id: ${menu.id}`);
 }
 

@@ -15,6 +15,7 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   title: "MealMate Admin",
   description: "MealMate NCR operations admin panel",
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({

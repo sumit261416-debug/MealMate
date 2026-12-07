@@ -43,7 +43,7 @@ Or any Postgres instance — set `DATABASE_URL` accordingly.
 
 ```bash
 cp .env.example apps/api/.env
-# edit JWT_SECRET to a long random value
+# edit JWT_SECRET to a long random value and choose the two passwords
 cp .env.example apps/web/.env.local
 # keep API_BASE_URL=http://localhost:4000
 ```
@@ -58,7 +58,7 @@ cd apps/api && npx prisma migrate dev --name init && npm run db:seed
 Default admin (change after first login in real deploys):
 
 - Email: `admin@mealmate.local`
-- Password: value of `ADMIN_BOOTSTRAP_PASSWORD` (see `.env.example`)
+- Password: value of `ADMIN_BOOTSTRAP_PASSWORD` in `apps/api/.env`
 
 ### 4. Run
 
@@ -73,7 +73,27 @@ npm run dev:web
 npm run dev:partner -- --ios
 ```
 
-Partner app login (seed): `kitchen.demo@mealmate.local` with the `ADMIN_BOOTSTRAP_PASSWORD` value.
+API docs (Swagger): http://localhost:4000/docs. After changing an endpoint, update `apps/api/src/openapi/spec.ts` and run `npm run openapi --workspace=@mealmate/api`.
+
+### Online
+
+The admin panel, the API and its docs run on Neon Functions, next to the database:
+
+- Admin panel: https://br-weathered-forest-bi3y7hkk-admin.compute.c-5.ap-southeast-1.aws.neon.tech
+- API: https://br-weathered-forest-bi3y7hkk-api.compute.c-5.ap-southeast-1.aws.neon.tech
+- Docs: https://br-weathered-forest-bi3y7hkk-docs.compute.c-5.ap-southeast-1.aws.neon.tech
+
+All of them use real data. To publish changes, run this in `apps/api`:
+
+```bash
+npx prisma migrate deploy   # only if the schema changed
+npx prisma generate
+neon deploy --env .env.production.local --no-env-pull
+```
+
+`.env.production.local` holds the online secrets and stays off git. Changing `JWT_SECRET` signs everyone out.
+
+Partner app login (seed): `kitchen.demo@mealmate.local` with the `DEMO_PASSWORD` value.
 
 Open http://localhost:3000/login
 

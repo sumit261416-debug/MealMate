@@ -1,13 +1,14 @@
 import { Router } from "express";
 import { z } from "zod";
 import { ACTIVE_ORDER_STATUSES, ERASED_USER } from "../../lib/account.js";
+import { RESET_TICKET_SUBJECT } from "../../lib/password-reset.js";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
 import { pointSchema } from "../../lib/geo.js";
 import { prisma } from "../../lib/prisma.js";
 import { deletePrivateFile } from "../../lib/storage.js";
 
-const updateProfileSchema = z.object({
+export const updateProfileSchema = z.object({
   businessName: z.string().min(2).max(100).optional(),
   contactEmail: z.string().email().max(255).optional(),
   contactPhone: z.string().min(8).max(20).optional(),
@@ -110,6 +111,8 @@ export function createPartnerProfileRouter(): Router {
         throw new AppError(400, "Complete your orders in progress before deleting your account.", "ACTIVE_ORDERS");
       }
 
+      // Password reset requests would otherwise block deleting the user.
+      await prisma.supportTicket.deleteMany({ where: { requesterId: userId, subject: RESET_TICKET_SUBJECT } });
       if (orderCount === 0) {
         await prisma.user.delete({ where: { id: userId } });
       } else {

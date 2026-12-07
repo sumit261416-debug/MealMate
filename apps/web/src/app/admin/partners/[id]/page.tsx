@@ -65,6 +65,8 @@ export default function PartnerDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [docBusy, setDocBusy] = useState<string | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [resetCode, setResetCode] = useState<{ code: string; expiresInMinutes: number } | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
 
   useEffect(() => {
     void adminFetch<PartnerDetail>(`/partners/${params.id}`)
@@ -90,6 +92,30 @@ export default function PartnerDetailPage() {
       setError(err instanceof Error ? err.message : "Update failed");
     } finally {
       setStatusBusy(false);
+    }
+  }
+
+  async function createResetCode() {
+    if (
+      !window.confirm(
+        `Call ${data?.user.phone ?? "the registered number"} first and confirm it is the owner. Create a password reset code now?`,
+      )
+    ) {
+      return;
+    }
+    setResetBusy(true);
+    setError(null);
+    try {
+      setResetCode(
+        await adminFetch<{ code: string; expiresInMinutes: number }>(
+          `/partners/${params.id}/password-reset-code`,
+          { method: "POST" },
+        ),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create a reset code");
+    } finally {
+      setResetBusy(false);
     }
   }
 
@@ -160,6 +186,28 @@ export default function PartnerDetailPage() {
                 .map((row) => row.serviceArea.name)
                 .join(", ") || "—"}
             </p>
+            <h3 style={{ margin: "1rem 0 0.5rem", fontSize: "1rem" }}>App password</h3>
+            <p className="muted">
+              Login: {data.user.email ?? "—"} · Registered phone: {data.user.phone ?? "—"}
+            </p>
+            {resetCode ? (
+              <p>
+                Reset code: <strong style={{ letterSpacing: "0.1em" }}>{resetCode.code}</strong>
+                <br />
+                <span className="muted">
+                  Read it to the owner on the call. It works once, for {resetCode.expiresInMinutes} minutes,
+                  and is not shown again.
+                </span>
+              </p>
+            ) : null}
+            <button
+              className="btn secondary"
+              type="button"
+              disabled={resetBusy}
+              onClick={() => void createResetCode()}
+            >
+              {resetCode ? "Create another code" : "Create password reset code"}
+            </button>
           </div>
           <div className="panel">
             <h2 style={{ marginTop: 0 }}>Kitchen location</h2>

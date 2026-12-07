@@ -6,7 +6,7 @@ import { AppError, sendError } from "../../lib/errors.js";
 import { getOpsPolicy, opsPolicySchema } from "../../lib/ops-policy.js";
 import { prisma } from "../../lib/prisma.js";
 
-const areaSchema = z.object({
+export const areaSchema = z.object({
   name: z.string().min(2).max(120),
   code: z
     .string()
@@ -17,7 +17,7 @@ const areaSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-const slotUpdateSchema = z.object({
+export const slotUpdateSchema = z.object({
   displayName: z.string().min(2).max(60).optional(),
   cutoffHour: z.number().int().min(0).max(23).optional(),
   cutoffMinute: z.number().int().min(0).max(59).optional(),

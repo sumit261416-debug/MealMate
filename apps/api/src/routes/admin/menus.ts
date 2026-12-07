@@ -4,7 +4,7 @@ import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 
-const listSchema = z.object({
+export const listSchema = z.object({
   q: z.string().max(100).optional(),
   published: z
     .enum(["true", "false"])
@@ -14,7 +14,7 @@ const listSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
-const publishSchema = z.object({
+export const publishSchema = z.object({
   isPublished: z.boolean(),
 });
 

@@ -11,7 +11,7 @@ function LoginForm() {
   const router = useRouter();
   const search = useSearchParams();
   const heroRef = useRef<HTMLElement>(null);
-  const [email, setEmail] = useState("admin@mealmate.local");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [shaking, setShaking] = useState(false);

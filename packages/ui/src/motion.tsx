@@ -1,9 +1,14 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, type PropsWithChildren } from 'react';
 import { Pressable, StyleSheet, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   FadeInDown,
+  LayoutAnimationConfig,
   LinearTransition,
+  SlideInLeft,
+  SlideInRight,
+  SlideOutLeft,
+  SlideOutRight,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -17,6 +22,31 @@ export const enter = (index = 0) => FadeInDown.delay(index < 8 ? index * 60 : 0)
 
 /** Slides siblings into place when an item grows, shrinks or leaves. */
 export const layout = LinearTransition.springify();
+
+const slide = { duration: 380, easing: Easing.out(Easing.cubic) };
+const SLIDES = {
+  left: {
+    entering: SlideInLeft.duration(slide.duration).easing(slide.easing),
+    exiting: SlideOutLeft.duration(slide.duration).easing(slide.easing),
+  },
+  right: {
+    entering: SlideInRight.duration(slide.duration).easing(slide.easing),
+    exiting: SlideOutRight.duration(slide.duration).easing(slide.easing),
+  },
+};
+
+/** Two pages side by side in one place: changing `side` slides one out and the other in. */
+export function SwapView({ side, style, children }: PropsWithChildren<{ side: 'left' | 'right'; style?: StyleProp<ViewStyle> }>) {
+  return (
+    <Animated.View entering={FadeInDown.delay(280).springify()} layout={layout}>
+      <LayoutAnimationConfig skipEntering>
+        <Animated.View key={side} {...SLIDES[side]} style={style}>
+          {children}
+        </Animated.View>
+      </LayoutAnimationConfig>
+    </Animated.View>
+  );
+}
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const PRESS_SPRING = { duration: 200, dampingRatio: 0.6 };

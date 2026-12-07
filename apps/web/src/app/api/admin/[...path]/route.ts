@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { ADMIN_TOKEN_COOKIE, getApiBaseUrl } from "@/lib/config";
+import { visitorHeaders } from "@/lib/visitor";
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
@@ -18,6 +19,7 @@ async function proxy(request: Request, ctx: Ctx) {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     Accept: "*/*",
+    ...(await visitorHeaders()),
   };
 
   const init: RequestInit = {

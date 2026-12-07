@@ -1818,3 +1818,54 @@ h2 {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Public privacy and account deletion pages */
+.legal-page {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 3rem 1.25rem 5rem;
+  font-size: 1.05rem;
+  line-height: 1.65;
+}
+
+.legal-page h1 {
+  margin: 0 0 0.25rem;
+  font-size: clamp(1.9rem, 6vw, 2.6rem);
+  line-height: 1.15;
+}
+
+.legal-page h2 {
+  margin: 2.25rem 0 0.5rem;
+  font-size: 1.35rem;
+}
+
+.legal-page ul,
+.legal-page ol {
+  margin: 0.5rem 0;
+  padding-left: 1.4rem;
+}
+
+.legal-page ul {
+  list-style: disc;
+}
+
+.legal-page ol {
+  list-style: decimal;
+}
+
+.legal-page li {
+  margin: 0.35rem 0;
+}
+
+.legal-page p {
+  margin: 0.75rem 0;
+}
+
+.legal-page a {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+.legal-note {
+  color: var(--muted);
+}

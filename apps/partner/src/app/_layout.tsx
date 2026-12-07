@@ -35,7 +35,8 @@ function RootNavigator() {
         <Stack.Screen name="add-item" options={{ title: 'New dish', presentation: 'modal' }} />
       </Stack.Protected>
       <Stack.Protected guard={!token}>
-        <Stack.Screen name="login" options={{ headerShown: false }} />
+        <Stack.Screen name="login" options={{ headerShown: false, animation: 'fade' }} />
+        <Stack.Screen name="forgot-password" options={{ title: 'Reset password' }} />
       </Stack.Protected>
     </Stack>
   );

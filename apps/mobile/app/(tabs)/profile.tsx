@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Pressable,
   RefreshControl,
@@ -14,7 +15,7 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
-import { ActionList, colors, enter, FormScrollView, radius, shadow, Tap, useSheet } from '@mealmate/ui';
+import { ActionList, colors, enter, FormScrollView, PRIVACY_URL, radius, shadow, Tap, useSheet } from '@mealmate/ui';
 import {
   addressPoint,
   CustomerAddress,
@@ -203,6 +204,11 @@ export default function ProfileScreen() {
               icon: 'document-text-outline',
               title: 'Cancellation & Skip Policy',
               onPress: () => router.push('/cancellation-policy'),
+            },
+            {
+              icon: 'lock-closed-outline',
+              title: 'Privacy policy',
+              onPress: () => Linking.openURL(PRIVACY_URL),
             },
           ]}
         />

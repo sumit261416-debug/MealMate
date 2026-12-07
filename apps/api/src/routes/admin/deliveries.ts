@@ -31,20 +31,20 @@ const DELIVERABLE_ORDER_STATUSES: OrderStatus[] = [
 const allowedStatuses = (status: string): DeliveryStatus[] =>
   DELIVERY_TRANSITIONS[status as DeliveryStatus] ?? [];
 
-const listSchema = z.object({
+export const listSchema = z.object({
   status: z.enum(DELIVERY_STATUSES).optional(),
   q: z.string().max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
-const updateSchema = z.object({
+export const updateSchema = z.object({
   assigneeName: z.string().trim().min(2).max(120).optional(),
   status: z.enum(DELIVERY_STATUSES).optional(),
   podNote: z.string().trim().max(500).optional(),
 });
 
-const createSchema = z.object({
+export const createSchema = z.object({
   orderId: z.string().cuid(),
   assigneeName: z.string().trim().min(2).max(120).optional(),
 });

@@ -1,10 +1,14 @@
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client-js"
+  // No native engine binary, so the same client runs locally and on Neon Functions.
+  engineType = "client"
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  // Migrations need a direct connection; DATABASE_URL may be pooled (Neon).
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 enum RoleName {
@@ -89,6 +93,8 @@ model User {
   email        String?   @unique
   phone        String?   @unique
   passwordHash String?   @map("password_hash")
+  /// Sessions issued before this moment are rejected.
+  passwordChangedAt DateTime? @map("password_changed_at") @db.Timestamptz
   fullName     String?   @map("full_name")
   isActive     Boolean   @default(true) @map("is_active")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
@@ -103,8 +109,21 @@ model User {
   assignedTickets   SupportTicket[]    @relation("TicketAssignee")
   auditLogs         AuditLog[]
   reviews           Review[]
+  passwordReset     PasswordReset?
 
   @@map("users")
+}
+
+/// The one live reset code for a user. Deleted when used.
+model PasswordReset {
+  userId       String   @id @map("user_id")
+  codeHash     String   @map("code_hash")
+  attemptsLeft Int      @map("attempts_left")
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
 }
 
 model UserRole {

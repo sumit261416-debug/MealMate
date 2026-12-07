@@ -1,6 +1,6 @@
 # MealMate deployment hardening checklist
 
-Hosting is not selected yet. Use this before any staging/production release.
+The API and admin panel run on Neon Functions (see "Online" in the README). Use this before any staging/production release.
 
 ## Environments
 
@@ -33,7 +33,6 @@ Hosting is not selected yet. Use this before any staging/production release.
 
 - Admin MFA and phone OTP
 - Live payment gateway webhooks
-- Managed object storage for partner documents (local private disk is for pilot/dev)
 
 ## Honest status labels
 

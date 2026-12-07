@@ -4,7 +4,7 @@ import { z } from "zod";
 import { sendError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 
-const listSchema = z.object({
+export const listSchema = z.object({
   status: z.nativeEnum(PaymentStatus).optional(),
   q: z.string().max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),

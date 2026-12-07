@@ -21,12 +21,12 @@ const orderedKitchenSelect = {
   longitude: true,
 } as const;
 
-const nearbySchema = z.object({
+export const nearbySchema = z.object({
   lat: z.coerce.number().min(-90).max(90),
   lng: z.coerce.number().min(-180).max(180),
 });
 
-const createAddressSchema = pointSchema.extend({
+export const createAddressSchema = pointSchema.extend({
   label: z.string().max(50).default("PG / Hostel"),
   pgName: z.string().max(100).optional(),
   roomFlat: z.string().max(50).optional(),
@@ -37,7 +37,7 @@ const createAddressSchema = pointSchema.extend({
   isDefault: z.boolean().default(true),
 });
 
-const placeOrderSchema = z.object({
+export const placeOrderSchema = z.object({
   partnerId: z.string().min(1),
   addressId: z.string().min(1),
   mealSlotId: z.string().min(1),
@@ -54,7 +54,7 @@ const placeOrderSchema = z.object({
     .min(1),
 });
 
-const createSubscriptionSchema = z.object({
+export const createSubscriptionSchema = z.object({
   partnerId: z.string().min(1),
   addressId: z.string().min(1),
   mealSlotId: z.string().min(1),
@@ -63,7 +63,7 @@ const createSubscriptionSchema = z.object({
   notes: z.string().max(300).optional(),
 });
 
-const createTicketSchema = z.object({
+export const createTicketSchema = z.object({
   subject: z.string().trim().min(3).max(120),
   body: z.string().trim().min(10).max(2000),
   orderId: z.string().min(1).optional(),
@@ -490,8 +490,9 @@ export function createCustomerRouter(config: AppConfig): Router {
     }
   });
 
-  // 7. Account info pages (content edited by admins) and support tickets
-  router.get("/content", requireAuth, requireCustomer, async (_req, res) => {
+  // 7. Account info pages (content edited by admins) and support tickets.
+  // The content is public: the privacy policy page shows the support contact from it.
+  router.get("/content", async (_req, res) => {
     try {
       const [content, policy] = await Promise.all([getCustomerContent(), getOpsPolicy()]);
       res.json({

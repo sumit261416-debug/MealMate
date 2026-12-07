@@ -2,10 +2,11 @@ import "dotenv/config";
 import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
 import { prisma } from "./lib/prisma.js";
+import { createDocsRouter } from "./openapi/router.js";
 
 async function main() {
   const config = loadConfig();
-  const app = createApp(config);
+  const app = createApp(config, config.NODE_ENV === "production" ? undefined : createDocsRouter());
 
   const server = app.listen(config.PORT, () => {
     console.log(`MealMate API listening on http://localhost:${config.PORT}`);

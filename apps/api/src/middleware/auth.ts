@@ -43,6 +43,9 @@ export function createRequireAuth(config: AppConfig) {
       if (!user || !user.isActive) {
         throw new AppError(401, "Authentication required", "UNAUTHENTICATED");
       }
+      if (user.passwordChangedAt && payload.issuedAt < user.passwordChangedAt) {
+        throw new AppError(401, "Your password was changed. Sign in again.", "UNAUTHENTICATED");
+      }
 
       const roles = user.roles.map((r) => r.role);
       req.authUser = {

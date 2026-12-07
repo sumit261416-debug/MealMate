@@ -6,7 +6,7 @@ import { AppError, sendError } from "../../lib/errors.js";
 import { allowedKitchenTransitions } from "../../lib/order-transitions.js";
 import { prisma } from "../../lib/prisma.js";
 
-const listSchema = z.object({
+export const listSchema = z.object({
   // Comma-separated, e.g. "placed,accepted,preparing,ready" for the live queue.
   status: z
     .string()
@@ -18,7 +18,7 @@ const listSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
-const statusSchema = z.object({
+export const statusSchema = z.object({
   status: z.nativeEnum(OrderStatus),
   note: z.string().max(250).optional(),
 });

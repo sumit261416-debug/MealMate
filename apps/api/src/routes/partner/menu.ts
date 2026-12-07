@@ -4,7 +4,7 @@ import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 
-const createItemSchema = z.object({
+export const createItemSchema = z.object({
   menuId: z.string().optional(),
   name: z.string().min(2).max(100),
   description: z.string().max(400).optional(),
@@ -15,7 +15,7 @@ const createItemSchema = z.object({
   isAvailable: z.boolean().default(true),
 });
 
-const updateItemSchema = z.object({
+export const updateItemSchema = z.object({
   name: z.string().min(2).max(100).optional(),
   description: z.string().max(400).nullable().optional(),
   pricePaise: z.coerce.number().int().min(100).max(200000).optional(),

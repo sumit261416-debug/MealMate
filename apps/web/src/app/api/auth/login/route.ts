@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ADMIN_TOKEN_COOKIE, getApiBaseUrl } from "@/lib/config";
+import { visitorHeaders } from "@/lib/visitor";
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
 
   const upstream = await fetch(`${getApiBaseUrl()}/v1/auth/login`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: { "Content-Type": "application/json", Accept: "application/json", ...(await visitorHeaders()) },
     body: JSON.stringify(body),
     cache: "no-store",
   });
