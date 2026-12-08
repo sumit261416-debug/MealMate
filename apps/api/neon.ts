@@ -73,6 +73,7 @@ export default defineConfig({
   auth: false,
   buckets: {
     documents: {}, // Kitchen partners' licences and ID proofs. Private.
+    downloads: { access: "public_read" }, // App files (APK) that anyone with the link can download.
   },
   functions: {
     api: {

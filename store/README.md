@@ -14,6 +14,20 @@ Dono apps ke liye jo text, jawab aur files chahiye, wo yahan hain. Store wala te
 - Privacy policy: https://br-weathered-forest-bi3y7hkk-admin.compute.c-5.ap-southeast-1.aws.neon.tech/privacy
 - Account delete karne ka page: https://br-weathered-forest-bi3y7hkk-admin.compute.c-5.ap-southeast-1.aws.neon.tech/delete-account
 
+## Phone par seedha install (testing ke liye)
+
+Ye link kisi ko bhi bhej sakte ho. Phone par kholo, download karo, aur "Install unknown apps" ki permission do.
+
+- MealMate: https://br-weathered-forest-bi3y7hkk.storage.c-5.ap-southeast-1.aws.neon.tech/downloads/android/MealMate-1.0.0.apk
+- MealMate Partner: https://br-weathered-forest-bi3y7hkk.storage.c-5.ap-southeast-1.aws.neon.tech/downloads/android/MealMate-Partner-1.0.0.apk
+
+Har download lagbhag 95 MB ka hai, aur Neon ke free plan ke 5 GB mahine ke traffic mein gina jaata hai. Naya build banne par file dobara upload karo:
+
+```bash
+cd apps/api
+neon buckets object put downloads/android/MealMate-1.0.0.apk --branch production --file ../../store/builds/mealmate-mobile-1.0.0-1.apk --content-type application/vnd.android.package-archive
+```
+
 ## Upload se pehle
 
 1. **Support email set karo:** admin panel → App content → Support. Wahi email privacy policy par dikhega, aur stores ise maangte hain.
