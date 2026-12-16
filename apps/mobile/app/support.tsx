@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
@@ -15,6 +16,7 @@ import {
   radius,
   Tap,
   useSheet,
+  usePushReceived,
 } from '@mealmate/ui';
 import { CustomerContent, CustomerService, Order, SupportTicket, TicketStatus } from '@/lib/api';
 
@@ -31,6 +33,8 @@ const formatDate = (iso: string) =>
 
 export default function SupportScreen() {
   const alert = useSheet();
+  // Opened from an order's details: that order is picked already.
+  const params = useLocalSearchParams<{ orderId?: string }>();
   const [content, setContent] = useState<CustomerContent>();
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -39,7 +43,7 @@ export default function SupportScreen() {
 
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
-  const [orderId, setOrderId] = useState<string>();
+  const [orderId, setOrderId] = useState<string | undefined>(params.orderId);
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
@@ -51,18 +55,23 @@ export default function SupportScreen() {
       ]);
       setContent(data);
       setTickets(list);
-      setOrders(recentOrders.slice(0, 5));
+      const recent = recentOrders.slice(0, 5);
+      const picked = recentOrders.find((o) => o.id === params.orderId);
+      setOrders(picked && !recent.includes(picked) ? [picked, ...recent.slice(0, 4)] : recent);
       setError(undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load support');
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [params.orderId]);
 
   useEffect(() => {
     load();
   }, [load]);
+  usePushReceived((data) => {
+    if (data.type === 'ticket') load();
+  });
 
   async function open(url: string) {
     try {

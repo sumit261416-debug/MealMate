@@ -58,7 +58,7 @@ export function createPartnerDashboardRouter(): Router {
           where: {
             partnerId,
             createdAt: { gte: startOfDay, lte: endOfDay },
-            status: { notIn: ["draft", "cancelled", "payment_failed"] },
+            status: { notIn: ["draft", "cancelled", "pending_payment", "payment_failed"] },
           },
           select: {
             subtotalPaise: true,

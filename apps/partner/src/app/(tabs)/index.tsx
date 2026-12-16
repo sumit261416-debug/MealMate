@@ -16,6 +16,7 @@ import {
   shadow,
   Tap,
   useSheet,
+  usePushReceived,
 } from '@mealmate/ui';
 
 import { OnboardingCard } from '@/components/OnboardingCard';
@@ -32,6 +33,12 @@ export default function KitchenScreen() {
   const alert = useSheet();
   const dashboard = useResource<Dashboard>('/dashboard', LIVE_POLL_MS);
   const queue = useResource<OrderPage>(`/orders?status=${LIVE_STATUSES}&pageSize=50`, LIVE_POLL_MS);
+  usePushReceived((data) => {
+    if (data.type === 'order' || data.type === 'kitchen') {
+      void dashboard.reload();
+      void queue.reload();
+    }
+  });
   const [slot, setSlot] = useState<MealSlotCode>();
 
   if (!dashboard.data || !queue.data) return <Loading error={dashboard.error ?? queue.error} />;

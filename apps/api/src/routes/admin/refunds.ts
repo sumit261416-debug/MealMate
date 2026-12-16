@@ -1,8 +1,11 @@
 import { RefundStatus } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
+import type { AppConfig } from "../../config.js";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
+import { notifyRefundSent } from "../../lib/notifications.js";
+import { issueRefund, syncPaymentWithRefunds } from "../../lib/payments.js";
 import { prisma } from "../../lib/prisma.js";
 
 export const listSchema = z.object({
@@ -17,7 +20,7 @@ export const decideSchema = z.object({
   decisionNote: z.string().max(500).optional(),
 });
 
-export function createRefundsRouter(): Router {
+export function createRefundsRouter(config: AppConfig): Router {
   const router = Router();
 
   router.get("/", async (req, res) => {
@@ -104,10 +107,25 @@ export function createRefundsRouter(): Router {
       if (body.decision === "rejected" && !body.decisionNote?.trim()) {
         throw new AppError(400, "Rejection note is required", "VALIDATION_ERROR");
       }
+      if (body.decision !== "rejected") {
+        const others = await prisma.refund.aggregate({
+          where: { paymentId: refund.paymentId, id: { not: refund.id }, status: { in: ["approved", "processed"] } },
+          _sum: { amountPaise: true },
+        });
+        const left = refund.payment.amountPaise - (others._sum.amountPaise ?? 0);
+        if (refund.amountPaise > left) {
+          throw new AppError(
+            400,
+            `This would refund more than the customer paid: only ₹${(Math.max(0, left) / 100).toFixed(2)} of this payment is left to refund.`,
+            "REFUND_TOO_LARGE",
+          );
+        }
+      }
 
       const updated = await prisma.$transaction(async (tx) => {
-        const next = await tx.refund.update({
-          where: { id: refund.id },
+        // Only if nobody decided it meanwhile, so one refund is never sent twice.
+        const decided = await tx.refund.updateMany({
+          where: { id: refund.id, status: refund.status },
           data: {
             status: body.decision,
             decisionNote: body.decisionNote?.trim() || null,
@@ -115,21 +133,13 @@ export function createRefundsRouter(): Router {
             decidedAt: new Date(),
           },
         });
-
-        if (body.decision === "approved" || body.decision === "processed") {
-          const paymentStatus =
-            body.decision === "processed"
-              ? refund.amountPaise >= refund.payment.amountPaise
-                ? "refunded"
-                : "partially_refunded"
-              : "refund_pending";
-          await tx.payment.update({
-            where: { id: refund.paymentId },
-            data: { status: paymentStatus },
-          });
+        if (decided.count === 0) {
+          throw new AppError(409, "Someone else just decided this refund. Refresh the list.", "REFUND_CHANGED");
         }
 
-        return next;
+        await syncPaymentWithRefunds(tx, refund.paymentId);
+
+        return tx.refund.findUniqueOrThrow({ where: { id: refund.id } });
       });
 
       await writeAuditLog({
@@ -145,7 +155,55 @@ export function createRefundsRouter(): Router {
         ip: req.ip,
       });
 
+      if (body.decision === "approved") {
+        // Approving sends the money back through the gateway right away when it can.
+        if ((await issueRefund(config, updated.id, "admin_approval")) === "processed") void notifyRefundSent(updated.id);
+        res.json(await prisma.refund.findUniqueOrThrow({ where: { id: updated.id } }));
+        return;
+      }
+      if (body.decision === "processed") void notifyRefundSent(updated.id);
       res.json(updated);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  /** Tries the gateway again for an approved refund it didn't take the first time. */
+  router.post("/:id/send", async (req, res) => {
+    try {
+      const refund = await prisma.refund.findUnique({
+        where: { id: req.params.id },
+        include: { payment: { select: { provider: true } } },
+      });
+      if (!refund) {
+        throw new AppError(404, "Refund not found", "NOT_FOUND");
+      }
+      if (refund.status !== "approved") {
+        throw new AppError(400, "Only approved refunds can be sent", "INVALID_STATE");
+      }
+
+      const result = await issueRefund(config, refund.id, "admin_retry");
+      if (result !== "processed") {
+        await writeAuditLog({
+          actorId: req.authUser!.id,
+          action: "refund.send_failed",
+          entityType: "refund",
+          entityId: refund.id,
+          metadata: { provider: refund.payment.provider, amountPaise: refund.amountPaise },
+          ip: req.ip,
+        });
+        throw new AppError(
+          502,
+          refund.payment.provider !== "razorpay"
+            ? "This payment can't be refunded automatically. Refund it by hand and mark it processed."
+            : config.RAZORPAY_KEY_ID && config.RAZORPAY_KEY_SECRET
+              ? "Razorpay didn't take this refund. Check the Razorpay dashboard and the API logs, try again later, or refund by hand and mark it processed."
+              : "Razorpay keys aren't set on this server, so it can't send refunds. Refund it by hand and mark it processed.",
+          "REFUND_NOT_SENT",
+        );
+      }
+      void notifyRefundSent(refund.id);
+      res.json(await prisma.refund.findUniqueOrThrow({ where: { id: refund.id } }));
     } catch (error) {
       sendError(res, error);
     }

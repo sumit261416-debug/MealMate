@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -10,27 +10,17 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { colors, enter, PulseDot, radius, shadow } from '@mealmate/ui';
-import { CustomerService, Order } from '@/lib/api';
-
-function liveStatusText({ status, fulfillment }: Order) {
-  switch (status) {
-    case 'placed':
-      return 'Kitchen is reviewing your order';
-    case 'accepted':
-      return 'Kitchen accepted your order';
-    case 'preparing':
-      return 'Chef is cooking fresh rotis & dal';
-    case 'out_for_delivery':
-      return 'Kitchen is on the way to you';
-    default:
-      return fulfillment === 'pickup' ? 'Ready — pick it up from the kitchen' : 'Packed — the kitchen will deliver shortly';
-  }
-}
+import { colors, enter, PulseDot, radius, shadow, Tap, useSheet, usePushReceived } from '@mealmate/ui';
+import { CustomerService, Order, payForOrder } from '@/lib/api';
+import { isLive, liveStatusText, statusLabel, UNPAID_STATUSES } from '@/lib/orders';
 
 export default function OrdersScreen() {
+  const alert = useSheet();
+  const router = useRouter();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -46,9 +36,51 @@ export default function OrdersScreen() {
     }
   }
 
-  useEffect(() => {
-    loadOrders();
-  }, []);
+  // Refresh whenever the tab is opened, so new orders and kitchen updates show up.
+  useFocusEffect(
+    useCallback(() => {
+      loadOrders();
+    }, []),
+  );
+  usePushReceived((data) => {
+    if (data.type === 'order') loadOrders();
+  });
+
+  async function pay(order: Order) {
+    setBusyId(order.id);
+    try {
+      const outcome = await payForOrder(order.id);
+      if (outcome === 'paid') alert('Order placed!', 'Payment received. The kitchen has your order.', undefined, { icon: 'checkmark' });
+      else if (outcome === 'processing') alert('Payment processing', 'We’re waiting for your bank to confirm the payment.');
+      else if (outcome === 'failed')
+        alert('Payment failed', 'The payment didn’t go through. If money was deducted, your bank refunds it automatically.');
+      else if (outcome === 'closed') alert('Order not placed', 'This order can’t be paid any more. Please order again.');
+    } catch (err) {
+      alert('Payment', err instanceof Error ? err.message : 'Please try again');
+    } finally {
+      setBusyId(null);
+      loadOrders();
+    }
+  }
+
+  function cancel(order: Order) {
+    alert('Cancel this order?', 'It hasn’t been paid, so nothing is charged.', [
+      {
+        text: 'Cancel Order',
+        style: 'destructive',
+        onPress: () => {
+          setBusyId(order.id);
+          CustomerService.cancelOrder(order.id)
+            .catch((err) => alert('Could not cancel', err instanceof Error ? err.message : 'Please try again'))
+            .finally(() => {
+              setBusyId(null);
+              loadOrders();
+            });
+        },
+      },
+      { text: 'Keep', style: 'cancel' },
+    ]);
+  }
 
   function getStepIndex(status: string): number {
     switch (status) {
@@ -101,10 +133,14 @@ export default function OrdersScreen() {
           }
           renderItem={({ item, index }) => {
             const currentStep = getStepIndex(item.status);
-            const isLive = item.status !== 'delivered' && item.status !== 'cancelled';
+            const unpaid = UNPAID_STATUSES.includes(item.status);
+            const live = isLive(item.status);
 
             return (
-              <Animated.View entering={enter(index)} style={[styles.orderCard, isLive && styles.orderCardLive]}>
+              <Animated.View entering={enter(index)}>
+              <Pressable
+                onPress={() => router.push({ pathname: '/order/[id]', params: { id: item.id } })}
+                style={({ pressed }) => [styles.orderCard, live && styles.orderCardLive, pressed && styles.orderCardPressed]}>
                 {/* Header */}
                 <View style={styles.cardHeader}>
                   <View>
@@ -118,14 +154,14 @@ export default function OrdersScreen() {
                   <View
                     style={[
                       styles.statusPill,
-                      isLive ? styles.statusPillLive : styles.statusPillDone,
+                      unpaid ? styles.statusPillUnpaid : live ? styles.statusPillLive : styles.statusPillDone,
                     ]}>
                     <Text
                       style={[
                         styles.statusPillText,
-                        isLive ? styles.statusTextLive : styles.statusTextDone,
+                        unpaid ? styles.statusTextUnpaid : live ? styles.statusTextLive : styles.statusTextDone,
                       ]}>
-                      {item.status.toUpperCase()}
+                      {statusLabel(item).toUpperCase()}
                     </Text>
                   </View>
                 </View>
@@ -143,8 +179,30 @@ export default function OrdersScreen() {
                   </Pressable>
                 )}
 
+                {unpaid && (
+                  <View style={styles.payBox}>
+                    <Text style={styles.payBoxText}>
+                      {item.status === 'payment_failed'
+                        ? 'The payment didn’t go through. Try again to send this order to the kitchen.'
+                        : 'Not paid yet. Pay within 30 minutes of ordering to send it to the kitchen.'}
+                    </Text>
+                    <View style={styles.payActions}>
+                      <Tap style={[styles.payBtn, busyId === item.id && { opacity: 0.6 }]} disabled={busyId === item.id} onPress={() => pay(item)}>
+                        {busyId === item.id ? (
+                          <ActivityIndicator size="small" color={colors.onDark} />
+                        ) : (
+                          <Text style={styles.payBtnText}>Pay ₹{item.totalPaise / 100}</Text>
+                        )}
+                      </Tap>
+                      <Pressable hitSlop={8} disabled={busyId === item.id} onPress={() => cancel(item)}>
+                        <Text style={styles.cancelText}>Cancel</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+
                 {/* Progress Stepper for Live Orders */}
-                {isLive && (
+                {live && (
                   <View style={styles.stepperContainer}>
                     <View style={styles.liveHeadingRow}>
                       <PulseDot color={colors.brand} />
@@ -198,11 +256,18 @@ export default function OrdersScreen() {
                 <View style={styles.cardFooter}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.footerAddress} numberOfLines={1}>
-                      📍 {item.address?.pgName || 'PG'} • Room {item.address?.roomFlat || '204'}
+                      {item.fulfillment === 'pickup'
+                        ? `🚶 Pickup · ${item.partner?.businessName ?? 'Kitchen'}`
+                        : `📍 ${item.address?.pgName || 'PG'}${item.address?.roomFlat ? ` • Room ${item.address.roomFlat}` : ''}`}
                     </Text>
                   </View>
                   <Text style={styles.totalAmount}>₹{item.totalPaise / 100}</Text>
                 </View>
+                <View style={styles.detailsLink}>
+                  <Text style={styles.detailsLinkText}>View details</Text>
+                  <Ionicons name="chevron-forward" size={14} color={colors.brand} />
+                </View>
+              </Pressable>
               </Animated.View>
             );
           }}
@@ -251,6 +316,21 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     ...shadow,
   },
+  orderCardPressed: {
+    opacity: 0.85,
+  },
+  detailsLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 2,
+    marginTop: 10,
+  },
+  detailsLinkText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brand,
+  },
   orderCardLive: {
     borderColor: colors.brand,
     borderWidth: 1.5,
@@ -289,6 +369,47 @@ const styles = StyleSheet.create({
   },
   statusPillDone: {
     backgroundColor: colors.line,
+  },
+  statusPillUnpaid: {
+    backgroundColor: colors.accentSoft,
+  },
+  statusTextUnpaid: {
+    color: colors.accent,
+  },
+  payBox: {
+    backgroundColor: colors.accentSoft,
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 12,
+    gap: 10,
+  },
+  payBoxText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  payActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  payBtn: {
+    backgroundColor: colors.brand,
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    minWidth: 110,
+    alignItems: 'center',
+  },
+  payBtnText: {
+    color: colors.onDark,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  cancelText: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: '700',
   },
   statusPillText: {
     fontSize: 10,

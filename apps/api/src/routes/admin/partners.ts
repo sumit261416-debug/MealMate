@@ -7,8 +7,10 @@ import { AppError, sendError } from "../../lib/errors.js";
 import { boundingBox, distanceMeters, type Point } from "../../lib/geo.js";
 import { getOpsPolicy } from "../../lib/ops-policy.js";
 import { createResetCode, RESET_CODE_TTL_MINUTES } from "../../lib/password-reset.js";
+import { notifyPartnerStatus } from "../../lib/notifications.js";
 import { prisma } from "../../lib/prisma.js";
 import { signDocumentAccessToken } from "../../lib/signed-docs.js";
+import { apiOrigin, withImageUrl } from "../../lib/dish-photos.js";
 
 /** Admin status changes. Partners move draft/rejected → submitted themselves from the partner app. */
 const PARTNER_TRANSITIONS: Partial<Record<PartnerStatus, PartnerStatus[]>> = {
@@ -129,8 +131,10 @@ export function createPartnersRouter(config: AppConfig): Router {
               serviceRadiusMeters,
             );
 
+      const origin = apiOrigin(req);
       res.json({
         ...partner,
+        menus: partner.menus.map((menu) => ({ ...menu, items: menu.items.map((item) => withImageUrl(item, origin)) })),
         serviceRadiusMeters,
         nearbyCustomers,
         allowedStatuses: PARTNER_TRANSITIONS[partner.status] ?? [],
@@ -186,7 +190,7 @@ export function createPartnersRouter(config: AppConfig): Router {
       if (!partner) {
         throw new AppError(404, "Partner not found", "NOT_FOUND");
       }
-      const code = await createResetCode(partner.userId);
+      const code = await createResetCode("partner", partner.userId);
 
       await writeAuditLog({
         actorId: req.authUser!.id,
@@ -250,6 +254,7 @@ export function createPartnersRouter(config: AppConfig): Router {
         },
         ip: req.ip,
       });
+      void notifyPartnerStatus(updated.id);
 
       res.json(updated);
     } catch (error) {

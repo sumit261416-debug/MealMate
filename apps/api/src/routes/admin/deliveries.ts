@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
+import { notifyOrderStatus } from "../../lib/notifications.js";
 import { prisma } from "../../lib/prisma.js";
 
 const DELIVERY_STATUSES = ["unassigned", "assigned", "picked_up", "delivered", "failed"] as const;
@@ -254,6 +255,7 @@ export function createDeliveriesRouter(): Router {
         ip: req.ip,
       });
 
+      if (orderStatus) void notifyOrderStatus(updated.orderId);
       res.json({ ...updated, allowedStatuses: allowedStatuses(updated.status), orderStatus });
     } catch (error) {
       sendError(res, error);

@@ -7,6 +7,7 @@ import { AppError, sendError } from "../../lib/errors.js";
 import { pointSchema } from "../../lib/geo.js";
 import { prisma } from "../../lib/prisma.js";
 import { deletePrivateFile } from "../../lib/storage.js";
+import { removeDishPhotoFile } from "../../lib/dish-photos.js";
 
 export const updateProfileSchema = z.object({
   businessName: z.string().min(2).max(100).optional(),
@@ -102,8 +103,12 @@ export function createPartnerProfileRouter(): Router {
     try {
       const partner = req.authPartner!;
       const userId = req.authUser!.id;
-      const [documents, orderCount, activeOrderCount] = await Promise.all([
+      const [documents, photos, orderCount, activeOrderCount] = await Promise.all([
         prisma.partnerDocument.findMany({ where: { partnerId: partner.id }, select: { storageKey: true } }),
+        prisma.menuItem.findMany({
+          where: { menu: { partnerId: partner.id }, imageKey: { not: null } },
+          select: { imageKey: true },
+        }),
         prisma.order.count({ where: { partnerId: partner.id } }),
         prisma.order.count({ where: { partnerId: partner.id, status: { in: ACTIVE_ORDER_STATUSES } } }),
       ]);
@@ -112,13 +117,16 @@ export function createPartnerProfileRouter(): Router {
       }
 
       // Password reset requests would otherwise block deleting the user.
-      await prisma.supportTicket.deleteMany({ where: { requesterId: userId, subject: RESET_TICKET_SUBJECT } });
+      await prisma.supportTicket.deleteMany({ where: { requesterId: userId, subject: RESET_TICKET_SUBJECT.partner } });
+      await prisma.otpCode.deleteMany({ where: { purpose: "password_reset", target: userId } });
       if (orderCount === 0) {
         await prisma.user.delete({ where: { id: userId } });
       } else {
         await prisma.$transaction([
           prisma.partnerDocument.deleteMany({ where: { partnerId: partner.id } }),
           prisma.menu.updateMany({ where: { partnerId: partner.id }, data: { isPublished: false } }),
+          // Dish photos are public files: they go with the account.
+          prisma.menuItem.updateMany({ where: { menu: { partnerId: partner.id } }, data: { imageKey: null } }),
           prisma.kitchenPartner.update({
             where: { id: partner.id },
             data: {
@@ -130,10 +138,13 @@ export function createPartnerProfileRouter(): Router {
               longitude: null,
             },
           }),
+          // The phones stop getting notifications for the erased account.
+          prisma.pushDevice.deleteMany({ where: { userId } }),
           prisma.user.update({ where: { id: userId }, data: ERASED_USER }),
         ]);
       }
       await Promise.all(documents.map((doc) => deletePrivateFile(doc.storageKey)));
+      photos.forEach((photo) => removeDishPhotoFile(photo.imageKey));
 
       await writeAuditLog({
         actorId: orderCount === 0 ? null : userId,

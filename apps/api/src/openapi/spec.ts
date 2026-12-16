@@ -16,6 +16,7 @@ import * as customer from "../routes/customer/index.js";
 import * as kitchenMenu from "../routes/partner/menu.js";
 import * as kitchenOrders from "../routes/partner/orders.js";
 import * as kitchenProfile from "../routes/partner/profile.js";
+import * as push from "../routes/push.js";
 import {
   arr,
   bool,
@@ -59,12 +60,38 @@ const ID = "cmexampleid00000000000001";
 // --- Shared response shapes -------------------------------------------------
 
 const success = obj({ success: bool });
+const OTP_SENT = obj({ codeSent: bool, expiresInMinutes: int, resendInSeconds: int });
+const RESET_SENT = obj({ success: bool, expiresInMinutes: int, resendInSeconds: int });
 const roles = arr(ref("RoleName"));
 const session = obj({ accessToken: str, user: obj({ id: str, email: nullable(str), fullName: nullable(str), roles }) });
 const partnerBrief = pick("KitchenPartner", "id", "businessName", "status");
 const contact = pick("User", "id", "email", "fullName", "phone");
 const person = pick("User", "id", "email", "fullName");
-const menuWithItems = extend(ref("Menu"), { items: arr(ref("MenuItem")) });
+/** A dish as the apps get it: its photo's address instead of where the photo is stored. */
+const dish = extend(
+  pick(
+    "MenuItem",
+    "id",
+    "menuId",
+    "name",
+    "description",
+    "pricePaise",
+    "isVeg",
+    "allergens",
+    "dailyCapacity",
+    "isAvailable",
+    "createdAt",
+    "updatedAt",
+  ),
+  {
+    imageUrl: nullable({
+      type: "string",
+      format: "uri",
+      description: "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good.",
+    }),
+  },
+);
+const menuWithItems = extend(ref("Menu"), { items: arr(dish) });
 const areas = arr(extend(pick("KitchenPartnerServiceArea", "partnerId", "serviceAreaId"), { serviceArea: ref("ServiceArea") }));
 const documentBrief = pick("PartnerDocument", "id", "docType", "originalName", "mimeType", "createdAt");
 const slotBrief = nullable(pick("MealSlot", "code", "displayName"));
@@ -74,8 +101,27 @@ const customerOrder = {
   items: arr(ref("OrderItem")),
   mealSlot: nullable(ref("MealSlot")),
   address: nullable(ref("CustomerAddress")),
-  partner: pick("KitchenPartner", "id", "businessName", "contactPhone", "address", "latitude", "longitude"),
+  partner: pick(
+    "KitchenPartner",
+    "id",
+    "businessName",
+    "contactPhone",
+    "contactEmail",
+    "address",
+    "latitude",
+    "longitude",
+    "offersDelivery",
+    "offersPickup",
+    "isOpen",
+  ),
 };
+
+const cancellation = obj({
+  allowed: bool,
+  until: nullable({ ...date, description: "Until when an accepted order can still be cancelled" }),
+  refundPaise: paise,
+  reason: nullable({ ...str, description: "Why it can't be cancelled, to show as-is" }),
+});
 const ticket = pick("SupportTicket", "id", "subject", "body", "status", "orderId", "createdAt", "updatedAt");
 const deliveryTask = extend(ref("DeliveryTask"), {
   allowedStatuses: arr({ type: "string", enum: ["unassigned", "assigned", "picked_up", "delivered", "failed"] }),
@@ -107,22 +153,74 @@ export const operations: Record<string, Operation> = {
       429: "`RATE_LIMITED`: 20 attempts per 15 minutes",
     },
   },
-  "POST /v1/auth/customer/signup": {
+  "POST /v1/auth/customer/signup/otp": {
     tag: "Auth",
-    summary: "Create a customer account",
+    summary: "Email a sign-up code (customer)",
+    description:
+      "Checks the details, then emails a 6-digit code to the address. Send it as `code` to `POST /v1/auth/customer/signup`. `codeSent: false` means codes are off and no code is needed.",
     public: true,
     body: [
       auth.accountSchema,
       { fullName: "Asha Verma", email: "asha@example.com", phone: "+919800000000", password: "at-least-8-characters" },
     ],
+    response: OTP_SENT,
+    errors: {
+      409: "`ACCOUNT_EXISTS`",
+      429: "`OTP_COOLDOWN`: a code went out under a minute ago, or 5 in the last hour; `RATE_LIMITED`: 10 requests per 15 minutes",
+      502: "`OTP_NOT_SENT`",
+    },
+  },
+  "POST /v1/auth/customer/signup": {
+    tag: "Auth",
+    summary: "Create a customer account",
+    description: "Send the `code` that `signup/otp` emailed. It works for 10 minutes and 5 attempts.",
+    public: true,
+    body: [
+      auth.customerSignupSchema,
+      {
+        fullName: "Asha Verma",
+        email: "asha@example.com",
+        phone: "+919800000000",
+        password: "at-least-8-characters",
+        code: "123456",
+      },
+    ],
     status: 201,
     response: session,
-    errors: { 409: "`ACCOUNT_EXISTS`", 429: "`RATE_LIMITED`: 10 sign-ups per hour" },
+    errors: {
+      400: "`OTP_REQUIRED`, `INVALID_OTP`",
+      409: "`ACCOUNT_EXISTS`",
+      429: "`RATE_LIMITED`: 10 sign-ups per hour",
+    },
+  },
+  "POST /v1/auth/partner/signup/otp": {
+    tag: "Auth",
+    summary: "Email a sign-up code (kitchen partner)",
+    description:
+      "Same as the customer version, with the kitchen's `businessName`. Send the code to `POST /v1/auth/partner/signup`.",
+    public: true,
+    body: [
+      auth.partnerAccountSchema,
+      {
+        fullName: "Asha Verma",
+        businessName: "Asha's Kitchen",
+        email: "asha@example.com",
+        phone: "+919800000000",
+        password: "at-least-8-characters",
+      },
+    ],
+    response: OTP_SENT,
+    errors: {
+      409: "`ACCOUNT_EXISTS`",
+      429: "`OTP_COOLDOWN`, `RATE_LIMITED`: 10 requests per 15 minutes",
+      502: "`OTP_NOT_SENT`",
+    },
   },
   "POST /v1/auth/partner/signup": {
     tag: "Auth",
     summary: "Create a kitchen partner account",
-    description: "The kitchen starts as `draft`. Submit it for review with `POST /v1/partner/profile/submit`.",
+    description:
+      "Send the `code` that `signup/otp` emailed. The kitchen starts as `draft`. Submit it for review with `POST /v1/partner/profile/submit`.",
     public: true,
     body: [
       auth.partnerSignupSchema,
@@ -132,28 +230,54 @@ export const operations: Record<string, Operation> = {
         email: "asha@example.com",
         phone: "+919800000000",
         password: "at-least-8-characters",
+        code: "123456",
       },
     ],
     status: 201,
     response: session,
-    errors: { 409: "`ACCOUNT_EXISTS`", 429: "`RATE_LIMITED`: 10 sign-ups per hour" },
+    errors: {
+      400: "`OTP_REQUIRED`, `INVALID_OTP`",
+      409: "`ACCOUNT_EXISTS`",
+      429: "`RATE_LIMITED`: 10 sign-ups per hour",
+    },
   },
   "POST /v1/auth/partner/forgot-password": {
     tag: "Auth",
     summary: "Ask for a password reset code (kitchen partner)",
     description:
-      "Opens a support ticket; an admin then calls the registered number with a code. The answer is the same whether or not the email has an account.",
+      "Emails a 6-digit code to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with a code. The answer is the same whether or not the email has an account.",
     public: true,
     body: [auth.forgotPasswordSchema, { email: "asha@example.com" }],
-    response: success,
+    response: RESET_SENT,
     errors: { 429: "`RATE_LIMITED`: 20 attempts per 15 minutes, shared with reset-password" },
   },
   "POST /v1/auth/partner/reset-password": {
     tag: "Auth",
     summary: "Set a new password with a reset code (kitchen partner)",
-    description: "A code works once, for 30 minutes and 5 attempts. Every existing session is signed out.",
+    description:
+      "Takes the code from the email (10 minutes) or one an admin read out (30 minutes). A code works once, for 5 attempts, and only the newest code works. Every existing session is signed out.",
     public: true,
-    body: [auth.resetPasswordSchema, { email: "asha@example.com", code: "01234567", password: "at-least-8-characters" }],
+    body: [auth.resetPasswordSchema, { email: "asha@example.com", code: "012345", password: "at-least-8-characters" }],
+    response: success,
+    errors: { 400: "`INVALID_RESET_CODE`", 429: "`RATE_LIMITED`: 20 attempts per 15 minutes, shared with forgot-password" },
+  },
+  "POST /v1/auth/customer/forgot-password": {
+    tag: "Auth",
+    summary: "Ask for a password reset code (customer)",
+    description:
+      "Emails a 6-digit code to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with a code. The answer is the same whether or not the email has an account.",
+    public: true,
+    body: [auth.forgotPasswordSchema, { email: "asha@example.com" }],
+    response: RESET_SENT,
+    errors: { 429: "`RATE_LIMITED`: 20 attempts per 15 minutes, shared with reset-password" },
+  },
+  "POST /v1/auth/customer/reset-password": {
+    tag: "Auth",
+    summary: "Set a new password with a reset code (customer)",
+    description:
+      "Takes the code from the email (10 minutes) or one an admin read out (30 minutes). A code works once, for 5 attempts, and only the newest code works. Every existing session is signed out.",
+    public: true,
+    body: [auth.resetPasswordSchema, { email: "asha@example.com", code: "012345", password: "at-least-8-characters" }],
     response: success,
     errors: { 400: "`INVALID_RESET_CODE`", 429: "`RATE_LIMITED`: 20 attempts per 15 minutes, shared with forgot-password" },
   },
@@ -161,6 +285,23 @@ export const operations: Record<string, Operation> = {
     tag: "Auth",
     summary: "Get the signed-in user",
     response: extend(contact, { roles, partner: nullable(partnerBrief) }),
+  },
+  "POST /v1/push/devices": {
+    tag: "Auth",
+    summary: "Register this phone for push notifications",
+    description:
+      "Call after sign-in and on every app launch with the Expo push token from `getExpoPushTokenAsync`. `app` is the app asking: customer accounts get order, refund and support updates; kitchen accounts get new and cancelled orders, approval and menu updates. A token already registered moves to the signed-in account. Tapping a notification opens `data.url` in the app.",
+    body: [push.registerSchema, { token: "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]", app: "customer", platform: "ios" }],
+    status: 201,
+    response: success,
+    errors: { 403: "`FORBIDDEN`: the account doesn't have that app's role" },
+  },
+  "DELETE /v1/push/devices": {
+    tag: "Auth",
+    summary: "Stop push notifications on this phone",
+    description: "Call before signing out, while the session still works.",
+    body: [push.unregisterSchema, { token: "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]" }],
+    response: success,
   },
 
   // Customer
@@ -226,12 +367,24 @@ export const operations: Record<string, Operation> = {
   "GET /v1/customer/orders/{id}": {
     tag: "Customer: orders",
     summary: "Get one of my orders with its status history",
-    response: extend(ref("Order"), { ...customerOrder, statusHistory: arr(ref("OrderStatusHistory")) }),
+    description:
+      "Includes the kitchen's contact details, payments with their refunds, and whether the customer can cancel it now (`cancellation`).",
+    response: extend(ref("Order"), {
+      ...customerOrder,
+      statusHistory: arr(ref("OrderStatusHistory")),
+      payments: arr(
+        extend(pick("Payment", "provider", "providerRef", "status", "amountPaise", "createdAt", "updatedAt"), {
+          refunds: arr(pick("Refund", "amountPaise", "status", "createdAt")),
+        }),
+      ),
+      cancellation,
+    }),
   },
   "POST /v1/customer/orders": {
     tag: "Customer: orders",
     summary: "Place an order",
-    description: "Prices and fees are calculated by the API. `deliveryDate` defaults to today.",
+    description:
+      "Prices and fees are calculated by the API. `deliveryDate` defaults to today. The order starts as `pending_payment`; pay for it with `POST /v1/customer/orders/{id}/pay`. Kitchens only see it once it is paid (`placed`).",
     body: [
       customer.placeOrderSchema,
       {
@@ -248,7 +401,88 @@ export const operations: Record<string, Operation> = {
     errors: {
       400: "`INVALID_ADDRESS`, `KITCHEN_CLOSED`, `INVALID_MEAL_SLOT`, `OUT_OF_RANGE`, `FULFILLMENT_UNAVAILABLE`, `ITEMS_UNAVAILABLE`",
       404: "`PARTNER_NOT_FOUND`",
+      503: "`PAYMENTS_UNAVAILABLE`: no payment gateway is set up",
     },
+  },
+  "POST /v1/customer/orders/{id}/pay": {
+    tag: "Customer: orders",
+    summary: "Start paying for an order",
+    description:
+      "Open `checkoutPath` (after the API base URL, e.g. `http://localhost:4000/v1`) in an in-app browser. When the customer is done, the page goes to `returnUrl` with `status` (`success`, `failed` or `cancelled`) and `orderId` added. That is only a hint: read the result from `GET /v1/customer/orders/{id}/payment`. The link works for 30 minutes; call again to retry. Unpaid orders are cancelled 30 minutes after they are placed.",
+    body: [customer.startPaymentSchema, { returnUrl: "mealmate://payment-result" }],
+    response: obj({ paymentId: str, provider: { type: "string", enum: ["razorpay", "demo_gateway"] }, checkoutPath: str }),
+    errors: {
+      400: "`INVALID_RETURN_URL`: only `mealmate://` links (and `exp://` outside production)",
+      409: "`ALREADY_PAID`, `ORDER_NOT_PAYABLE`, `ORDER_EXPIRED`",
+      502: "`PAYMENT_GATEWAY_ERROR`",
+      503: "`PAYMENTS_UNAVAILABLE`",
+    },
+  },
+  "GET /v1/customer/orders/{id}/payment": {
+    tag: "Customer: orders",
+    summary: "Check an order's payment",
+    description:
+      "The source of truth after the payment page closes. If the result hasn't arrived yet, the API asks the gateway first.",
+    response: obj({ orderStatus: ref("OrderStatus"), paymentStatus: nullable(ref("PaymentStatus")), totalPaise: paise }),
+  },
+  "POST /v1/customer/orders/{id}/cancel": {
+    tag: "Customer: orders",
+    summary: "Cancel an order",
+    description:
+      "Unpaid orders, orders the kitchen hasn't accepted yet, and accepted orders until the cancellation window before the slot's cut-off closes. Paid orders are refunded in full straight away: `refund.status` is `processed` once the gateway took it, or `approved` if an admin still has to send it.",
+    body: [customer.cancelOrderSchema, { reason: "Ordered by mistake" }],
+    response: obj({
+      success: bool,
+      refund: nullable(obj({ amountPaise: paise, status: { type: "string", enum: ["processed", "approved"] } })),
+    }),
+    errors: { 409: "`ORDER_NOT_CANCELLABLE` (the message says why), `ORDER_CHANGED`" },
+  },
+  "GET /v1/payments/checkout/{token}": {
+    tag: "Payments",
+    summary: "Payment page",
+    description:
+      "The page `checkoutPath` points to, for the in-app browser. Shows Razorpay Checkout, or outside production without Razorpay keys a test page that takes no money. Sends the customer to the return link when the order is already paid or can't be paid.",
+    public: true,
+    response: {},
+    override: {
+      responses: {
+        200: { description: "HTML page", content: { "text/html": {} } },
+        303: { description: "Back to the app's return link" },
+        401: { description: "The link has expired (HTML page)", content: { "text/html": {} } },
+        404: { description: "Payment not found (HTML page)", content: { "text/html": {} } },
+      },
+    },
+  },
+  "POST /v1/payments/callback/{token}": {
+    tag: "Payments",
+    summary: "Payment result from the payment page",
+    description:
+      "Razorpay posts `razorpay_payment_id`, `razorpay_order_id` and `razorpay_signature` (or `error[...]` fields) here; the signature is checked before the order is placed. Then the customer goes back to the app.",
+    public: true,
+    response: {},
+    override: {
+      requestBody: {
+        required: true,
+        content: {
+          "application/x-www-form-urlencoded": {
+            schema: obj({ razorpay_payment_id: str, razorpay_order_id: str, razorpay_signature: str }),
+          },
+        },
+      },
+      responses: {
+        303: { description: "Back to the app's return link, with `status` and `orderId`" },
+        401: { description: "The link has expired (HTML page)", content: { "text/html": {} } },
+      },
+    },
+  },
+  "POST /v1/payments/webhooks/razorpay": {
+    tag: "Payments",
+    summary: "Razorpay webhook",
+    description:
+      "Set this URL in Razorpay → Webhooks with the events `payment.captured`, `payment.failed` and `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`. Signed with `X-Razorpay-Signature`; repeated events are ignored.",
+    public: true,
+    response: obj({ ok: bool }),
+    errors: { 400: "`INVALID_SIGNATURE`", 500: "`WEBHOOK_FAILED`: Razorpay retries" },
   },
   "GET /v1/customer/subscriptions": {
     tag: "Customer: orders",
@@ -377,6 +611,8 @@ export const operations: Record<string, Operation> = {
   "GET /v1/partner/orders": {
     tag: "Partner: orders",
     summary: "List my kitchen's orders, newest first",
+    description:
+      "Only orders that were paid for. `cancellation` says who cancelled a cancelled order and why; it is null otherwise.",
     query: kitchenOrders.listSchema,
     params: { status: "One or more statuses, comma-separated: `placed,accepted,preparing`" },
     response: page(
@@ -387,6 +623,9 @@ export const operations: Record<string, Operation> = {
           pick("CustomerAddress", "label", "pgName", "roomFlat", "line1", "landmark", "instructions", "latitude", "longitude"),
         ),
         ...nextOrderStatuses,
+        cancellation: nullable(
+          obj({ note: nullable({ ...str, description: "Who cancelled it and why" }), createdAt: date }),
+        ),
       }),
     ),
   },
@@ -407,7 +646,10 @@ export const operations: Record<string, Operation> = {
     description: "`allowedTransitions` on the order lists the statuses you can send.",
     body: [kitchenOrders.statusSchema, { status: "accepted" }],
     response: extend(ref("Order"), nextOrderStatuses),
-    errors: { 400: "`INVALID_KITCHEN_TRANSITION`" },
+    errors: {
+      400: "`INVALID_KITCHEN_TRANSITION`",
+      409: "`ORDER_CANCELLED`: the order was cancelled (maybe just now); `ORDER_CHANGED`: it changed meanwhile",
+    },
   },
   "GET /v1/partner/subscriptions": {
     tag: "Partner: orders",
@@ -456,18 +698,41 @@ export const operations: Record<string, Operation> = {
     description: "Goes to the kitchen's first menu unless `menuId` is given.",
     body: [kitchenMenu.createItemSchema, { name: "Rajma Chawal", pricePaise: 9900, isVeg: true, dailyCapacity: 40 }],
     status: 201,
-    response: ref("MenuItem"),
+    response: dish,
   },
   "PATCH /v1/partner/menu/items/{id}": {
     tag: "Partner: menu",
     summary: "Update a dish",
     body: [kitchenMenu.updateItemSchema, { pricePaise: 10900, isAvailable: false }],
-    response: ref("MenuItem"),
+    response: dish,
   },
   "DELETE /v1/partner/menu/items/{id}": {
     tag: "Partner: menu",
     summary: "Delete a dish",
     response: obj({ success: bool, deletedId: str }),
+  },
+  "PUT /v1/partner/menu/items/{id}/photo": {
+    tag: "Partner: menu",
+    summary: "Upload or replace a dish photo",
+    description:
+      "JPG or PNG, up to 5 MB; the apps send a 1200 px JPEG. The photo's metadata (EXIF place and time, text) is removed before it is stored, since customers see it before they learn where the kitchen is.",
+    response: dish,
+    errors: {
+      400: "`INVALID_PHOTO`: not a JPG or PNG, too big, or unreadable",
+      409: "`PHOTO_CHANGED`: another upload or removal finished first",
+    },
+    override: {
+      requestBody: {
+        required: true,
+        content: { "multipart/form-data": { schema: obj({ photo: { type: "string", format: "binary" } }) } },
+      },
+    },
+  },
+  "DELETE /v1/partner/menu/items/{id}/photo": {
+    tag: "Partner: menu",
+    summary: "Remove a dish photo",
+    response: dish,
+    errors: { 409: "`PHOTO_CHANGED`: another upload finished first" },
   },
 
   // Admin
@@ -482,6 +747,7 @@ export const operations: Record<string, Operation> = {
       customers: int,
       menusPendingReview: int,
       refundRequested: int,
+      refundApproved: { ...int, description: "Approved refunds the gateway hasn't taken yet" },
       unassignedDeliveries: int,
       ordersBySlot: arr(extend(pick("MealSlot", "code", "displayName"), { openOrders: int })),
       charts: obj({
@@ -567,6 +833,14 @@ export const operations: Record<string, Operation> = {
       }),
     ),
   },
+  "POST /v1/admin/customers/{id}/password-reset-code": {
+    tag: "Admin: customers",
+    summary: "Create a password reset code for a customer",
+    description: "Shown once. Call the registered number and confirm it is the customer before reading it out.",
+    status: 201,
+    response: obj({ code: str, expiresInMinutes: int }),
+    errors: { 400: "`INVALID_STATE`", 404: "`NOT_FOUND`" },
+  },
   "GET /v1/admin/support": {
     tag: "Admin: customers",
     summary: "List support tickets",
@@ -591,6 +865,14 @@ export const operations: Record<string, Operation> = {
     query: menus.listSchema,
     params: { q: "Search menu title or kitchen name" },
     response: page(extend(menuWithItems, { partner: partnerBrief, _count: obj({ items: int }) })),
+  },
+  "DELETE /v1/admin/menus/items/{itemId}/photo": {
+    tag: "Admin: menus",
+    summary: "Take down a dish photo",
+    description: "The kitchen gets a notification with the reason and can upload a new photo.",
+    body: [menus.removePhotoSchema, { reason: "Please show the dish itself." }],
+    response: dish,
+    errors: { 409: "`PHOTO_CHANGED`: the kitchen changed the photo meanwhile" },
   },
   "PATCH /v1/admin/menus/{id}/publish": {
     tag: "Admin: menus",
@@ -624,7 +906,11 @@ export const operations: Record<string, Operation> = {
       serviceArea: nullable(ref("ServiceArea")),
       items: arr(ref("OrderItem")),
       statusHistory: arr(ref("OrderStatusHistory")),
-      payments: arr(pick("Payment", "id", "status", "amountPaise", "currency", "provider", "providerRef", "createdAt")),
+      payments: arr(
+        extend(pick("Payment", "id", "status", "amountPaise", "currency", "provider", "providerRef", "createdAt"), {
+          refunds: arr(pick("Refund", "id", "status", "amountPaise", "decisionNote", "createdAt")),
+        }),
+      ),
       deliveryTask: nullable(ref("DeliveryTask")),
       ...nextOrderStatuses,
     }),
@@ -632,10 +918,14 @@ export const operations: Record<string, Operation> = {
   "PATCH /v1/admin/orders/{id}/status": {
     tag: "Admin: orders",
     summary: "Change an order's status",
-    description: "`allowedTransitions` on the order lists the statuses you can send.",
+    description:
+      "`allowedTransitions` on the order lists the statuses you can send. The customer sees `note` on a cancelled order. Cancelling a paid order refunds it in full: `refund.status` is `processed` once the gateway took it, or `approved` if it still has to be sent from the Refunds page.",
     body: [orders.statusSchema, { status: "cancelled", note: "Customer called to cancel" }],
-    response: extend(ref("Order"), nextOrderStatuses),
-    errors: { 400: "`INVALID_TRANSITION`" },
+    response: extend(ref("Order"), {
+      ...nextOrderStatuses,
+      refund: nullable(obj({ amountPaise: paise, status: { type: "string", enum: ["processed", "approved"] } })),
+    }),
+    errors: { 400: "`INVALID_TRANSITION`", 409: "`ORDER_CHANGED`: the order changed meanwhile" },
   },
   "GET /v1/admin/deliveries": {
     tag: "Admin: orders",
@@ -702,10 +992,24 @@ export const operations: Record<string, Operation> = {
   "PATCH /v1/admin/refunds/{id}/decision": {
     tag: "Admin: payments",
     summary: "Approve, reject or complete a refund",
-    description: "`decisionNote` is required when rejecting. This records the decision; it does not move money.",
+    description:
+      "`decisionNote` is required when rejecting. Approving also sends the money back through the payment gateway when it can; the refund comes back `processed` then, or stays `approved` to send again later. `processed` records a refund made by hand.",
     body: [refunds.decideSchema, { decision: "approved" }],
     response: ref("Refund"),
-    errors: { 400: "`INVALID_STATE`" },
+    errors: {
+      400: "`INVALID_STATE`; `REFUND_TOO_LARGE`: it would refund more than the customer paid",
+      409: "`REFUND_CHANGED`: someone else decided it meanwhile",
+    },
+  },
+  "POST /v1/admin/refunds/{id}/send": {
+    tag: "Admin: payments",
+    summary: "Send an approved refund through the payment gateway again",
+    response: ref("Refund"),
+    errors: {
+      400: "`INVALID_STATE`: only approved refunds can be sent",
+      404: "`NOT_FOUND`",
+      502: "`REFUND_NOT_SENT`: the gateway didn't take it; it stays approved",
+    },
   },
   "GET /v1/admin/service-config": {
     tag: "Admin: settings",

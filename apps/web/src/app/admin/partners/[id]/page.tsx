@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { adminFetch } from "@/lib/admin-api";
 import { formatInrFromPaise } from "@/lib/format";
+import { DishPhoto } from "@/components/DishPhoto";
 import {
   Badge,
   EmptyState,
@@ -40,6 +41,7 @@ type PartnerDetail = {
       name: string;
       pricePaise: number;
       isAvailable: boolean;
+      imageUrl: string | null;
     }[];
   }[];
   documents: {
@@ -287,9 +289,10 @@ export default function PartnerDetailPage() {
                     {menu.isPublished ? "published" : "unpublished"}
                   </Badge>
                 </strong>
-                <table className="table">
+                <table className="table dish-table">
                   <thead>
                     <tr>
+                      <th>Photo</th>
                       <th>Item</th>
                       <th>Price</th>
                       <th>Available</th>
@@ -298,6 +301,13 @@ export default function PartnerDetailPage() {
                   <tbody>
                     {menu.items.map((item) => (
                       <tr key={item.id}>
+                        <td>
+                          <DishPhoto
+                            item={item}
+                            onRemoved={() => adminFetch<PartnerDetail>(`/partners/${params.id}`).then(setData)}
+                            onError={setError}
+                          />
+                        </td>
                         <td>{item.name}</td>
                         <td>{formatInrFromPaise(item.pricePaise)}</td>
                         <td>{item.isAvailable ? "Yes" : "No"}</td>

@@ -59,9 +59,10 @@ export const DEFAULT_CUSTOMER_CONTENT: CustomerContent = {
   cancellation: {
     intro: "Plans change. Here is how cancelling an order or skipping a meal works.",
     points: [
-      "To cancel an order or skip a meal plan day, raise a ticket from Customer Support before the cancellation window closes.",
+      "Cancel an order yourself from My orders: open the order and tap Cancel order. You can cancel any time before the kitchen accepts it, and after that until the cancellation window closes.",
       "Orders the kitchen has already started preparing cannot be cancelled.",
-      "Approved refunds are returned to your original payment method.",
+      "Cancelled orders are refunded in full to your original payment method. Banks usually take 5–7 working days.",
+      "To skip a meal plan day, raise a ticket from Customer Support before the cancellation window closes.",
     ],
   },
 };

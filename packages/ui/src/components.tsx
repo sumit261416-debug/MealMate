@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ComponentRef, Ref } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -65,6 +65,55 @@ export function ActionList({ actions, style, ...props }: ComponentProps<typeof C
   );
 }
 
+/**
+ * Round back / close button for screen headers, in the app's colours. iOS 26 wraps header buttons in its own
+ * glass capsule; show it with `hidesSharedBackground` (see the apps' root layouts) so only this circle is drawn.
+ */
+export function HeaderButton({ icon = 'back', onPress }: { icon?: 'back' | 'close'; onPress: () => void }) {
+  return (
+    <Tap
+      onPress={onPress}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel={icon === 'close' ? 'Close' : 'Go back'}
+      style={styles.headerButton}
+    >
+      <Ionicons
+        name={icon === 'close' ? 'close' : 'chevron-back'}
+        size={icon === 'close' ? 20 : 22}
+        color={colors.brandDark}
+        style={icon === 'back' ? styles.headerBackIcon : undefined}
+      />
+    </Tap>
+  );
+}
+
+/**
+ * Stack header options that put HeaderButton where the system back button would be. On iOS 26 the buttons go in
+ * as header items with `hidesSharedBackground`, otherwise the system draws its glass capsule around them; Android
+ * uses headerLeft / headerRight. `back` is for pushed screens, `close` for modals (X on the right, swipe down works too).
+ */
+export function themedHeaders(goBack: () => void) {
+  const item = (icon: 'back' | 'close') => ({
+    type: 'custom' as const,
+    element: <HeaderButton icon={icon} onPress={goBack} />,
+    hidesSharedBackground: true,
+  });
+  return {
+    back: {
+      headerLeft: ({ canGoBack }: { canGoBack?: boolean }) =>
+        canGoBack ? <HeaderButton icon="back" onPress={goBack} /> : null,
+      unstable_headerLeftItems: ({ canGoBack }: { canGoBack?: boolean }) => (canGoBack ? [item('back')] : []),
+    },
+    close: {
+      headerLeft: () => null,
+      unstable_headerLeftItems: () => [],
+      headerRight: () => <HeaderButton icon="close" onPress={goBack} />,
+      unstable_headerRightItems: () => [item('close')],
+    },
+  };
+}
+
 export function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
     <Tap onPress={onPress} style={[styles.chip, active && styles.chipActive]}>
@@ -121,7 +170,11 @@ export function Button({
  * a software keyboard is up, so with a hardware keyboard (simulator, iPad) the caret would otherwise stay.
  * The tap catcher sits inside the scroll content: an ancestor that becomes the touch responder stops iOS scrolling.
  */
-export function FormScrollView({ children, contentContainerStyle, ...props }: ScrollViewProps) {
+export function FormScrollView({
+  children,
+  contentContainerStyle,
+  ...props
+}: ScrollViewProps & { ref?: Ref<ComponentRef<typeof ScrollView>> }) {
   return (
     <ScrollView keyboardShouldPersistTaps="handled" {...props} contentContainerStyle={styles.grow}>
       <Pressable accessible={false} onPress={Keyboard.dismiss} style={[styles.grow, contentContainerStyle]}>
@@ -145,6 +198,16 @@ export function Field({ label, style, ...input }: TextInputProps & { label?: str
 }
 
 const styles = StyleSheet.create({
+  headerButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // The chevron's visual centre sits right of its box.
+  headerBackIcon: { marginLeft: -2 },
   grow: { flexGrow: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: colors.bg },
   notice: { padding: 14, borderRadius: radius.md, fontSize: 14, lineHeight: 20, overflow: 'hidden' },

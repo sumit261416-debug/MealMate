@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import { useState } from 'react';
 import { Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { ActionList, Button, Card, colors, enter, Field, FormScrollView, type IconName, Loading, PRIVACY_URL, radius, shadow, useSheet } from '@mealmate/ui';
+import { ActionList, Button, Card, colors, enter, Field, FormScrollView, type IconName, Loading, PRIVACY_URL, radius, shadow, useSheet, usePushPermission } from '@mealmate/ui';
 
 import { DocumentsCard } from '@/components/DocumentsCard';
 import type { Point, Profile } from '@/lib/api';
@@ -17,6 +17,7 @@ const STATUS_TONE: Record<string, 'approved' | 'blocked'> = { approved: 'approve
 export default function ProfileScreen() {
   const { request, signOut } = useSession();
   const alert = useSheet();
+  const notifications = usePushPermission();
   const profile = useResource<Profile>('/profile');
   const [draft, setDraft] = useState<Partial<Record<Editable, string>>>({});
   const [addressDraft, setAddressDraft] = useState<string>();
@@ -231,6 +232,22 @@ export default function ProfileScreen() {
 
       <ActionList
         actions={[
+          ...(notifications.permission === 'unsupported'
+            ? []
+            : [
+                {
+                  icon: 'notifications-outline' as const,
+                  title: 'Notifications',
+                  subtitle:
+                    notifications.permission === 'granted'
+                      ? 'On · new and cancelled orders'
+                      : notifications.permission === 'denied'
+                        ? 'Off · tap to turn on in Settings, or you may miss orders'
+                        : 'Off · tap to hear about new orders',
+                  onPress: () =>
+                    notifications.permission === 'granted' ? Linking.openSettings() : notifications.enable(),
+                },
+              ]),
           { icon: 'lock-closed-outline', title: 'Privacy policy', onPress: () => Linking.openURL(PRIVACY_URL) },
           { icon: 'log-out-outline', title: 'Sign out', subtitle: 'Stop live orders on this device', onPress: confirmSignOut },
           {

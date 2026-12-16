@@ -89,6 +89,7 @@ function OrdersInner() {
                 "out_for_delivery",
                 "delivered",
                 "cancelled",
+                "pending_payment",
                 "payment_failed",
               ].map((value) => (
                 <option key={value} value={value}>

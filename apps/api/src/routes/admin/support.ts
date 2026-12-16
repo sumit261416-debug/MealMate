@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
+import { notifyTicketStatus } from "../../lib/notifications.js";
 import { prisma } from "../../lib/prisma.js";
 
 export const listSchema = z.object({
@@ -70,6 +71,8 @@ export function createSupportRouter(): Router {
             : {}),
         },
       });
+
+      if (body.status !== undefined && body.status !== existing.status) void notifyTicketStatus(updated.id);
 
       await writeAuditLog({
         actorId: req.authUser!.id,

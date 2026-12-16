@@ -109,21 +109,31 @@ model User {
   assignedTickets   SupportTicket[]    @relation("TicketAssignee")
   auditLogs         AuditLog[]
   reviews           Review[]
-  passwordReset     PasswordReset?
+  pushDevices       PushDevice[]
 
   @@map("users")
 }
 
-/// The one live reset code for a user. Deleted when used.
-model PasswordReset {
-  userId       String   @id @map("user_id")
-  codeHash     String   @map("code_hash")
-  attemptsLeft Int      @map("attempts_left")
-  expiresAt    DateTime @map("expires_at") @db.Timestamptz
+enum OtpPurpose {
+  signup
+  password_reset
+}
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+/// One-time codes sent by email, or read out by an admin. Only the newest code for a
+/// purpose and target works. Rows are kept for a day after they expire, to limit resends.
+model OtpCode {
+  id           String     @id @default(cuid())
+  purpose      OtpPurpose
+  /// Sign-up: the email being checked. Password reset: the user id.
+  target       String
+  codeHash     String     @map("code_hash")
+  attemptsLeft Int        @map("attempts_left")
+  expiresAt    DateTime   @map("expires_at") @db.Timestamptz
+  usedAt       DateTime?  @map("used_at") @db.Timestamptz
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
 
-  @@map("password_resets")
+  @@index([purpose, target, createdAt])
+  @@map("otp_codes")
 }
 
 model UserRole {
@@ -274,6 +284,8 @@ model MenuItem {
   allergens     String?
   dailyCapacity Int?     @map("daily_capacity")
   isAvailable   Boolean  @default(true) @map("is_available")
+  /// The dish photo in public storage (the `media` bucket). Each upload gets a new key, so cached copies never go stale.
+  imageKey      String?  @map("image_key")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -374,6 +386,8 @@ model Payment {
   orderId         String?       @map("order_id")
   provider        String        @default("pending")
   providerRef     String?       @map("provider_ref")
+  /// The gateway's order id (Razorpay `order_…`); one per MealMate order, so it can only be paid once.
+  providerOrderId String?       @unique @map("provider_order_id")
   amountPaise     Int           @map("amount_paise")
   currency        String        @default("INR")
   status          PaymentStatus @default(created)
@@ -481,4 +495,26 @@ model AppSetting {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("app_settings")
+}
+
+/// Which app a push token belongs to: the customer app and the partner app are separate apps.
+enum PushApp {
+  customer
+  partner
+}
+
+/// A phone that gets push notifications for a signed-in user. One row per Expo push token.
+model PushDevice {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  app       PushApp
+  token     String   @unique
+  platform  String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, app])
+  @@map("push_devices")
 }

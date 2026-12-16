@@ -15,6 +15,7 @@ export function createDashboardRouter(): Router {
         customers,
         menusPendingReview,
         refundRequested,
+        refundApproved,
         unassignedDeliveries,
         ordersByStatus,
         paymentsByStatus,
@@ -42,6 +43,8 @@ export function createDashboardRouter(): Router {
         prisma.userRole.count({ where: { role: "customer" } }),
         prisma.menu.count({ where: { isPublished: false } }),
         prisma.refund.count({ where: { status: "requested" } }),
+        // Approved but not sent yet: the gateway didn't take it, so an admin has to.
+        prisma.refund.count({ where: { status: "approved" } }),
         prisma.deliveryTask.count({ where: { status: "unassigned" } }),
         prisma.order.groupBy({
           by: ["status"],
@@ -85,6 +88,7 @@ export function createDashboardRouter(): Router {
         customers,
         menusPendingReview,
         refundRequested,
+        refundApproved,
         unassignedDeliveries,
         ordersBySlot: slotCounts,
         charts: {

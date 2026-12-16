@@ -17,13 +17,20 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+// Eased timing rather than springs: springs overshoot, which reads as content jumping.
+const EASE_OUT = Easing.out(Easing.cubic);
+
 /** Staggered rise-in for list items; only the first screenful waits its turn. */
-export const enter = (index = 0) => FadeInDown.delay(index < 8 ? index * 60 : 0).springify();
+export const enter = (index = 0) =>
+  FadeInDown.duration(320)
+    .delay(index < 6 ? index * 40 : 0)
+    .easing(EASE_OUT)
+    .withInitialValues({ transform: [{ translateY: 12 }] });
 
 /** Slides siblings into place when an item grows, shrinks or leaves. */
-export const layout = LinearTransition.springify();
+export const layout = LinearTransition.duration(260).easing(EASE_OUT);
 
-const slide = { duration: 380, easing: Easing.out(Easing.cubic) };
+const slide = { duration: 340, easing: EASE_OUT };
 const SLIDES = {
   left: {
     entering: SlideInLeft.duration(slide.duration).easing(slide.easing),
@@ -38,7 +45,7 @@ const SLIDES = {
 /** Two pages side by side in one place: changing `side` slides one out and the other in. */
 export function SwapView({ side, style, children }: PropsWithChildren<{ side: 'left' | 'right'; style?: StyleProp<ViewStyle> }>) {
   return (
-    <Animated.View entering={FadeInDown.delay(280).springify()} layout={layout}>
+    <Animated.View entering={enter(4)} layout={layout}>
       <LayoutAnimationConfig skipEntering>
         <Animated.View key={side} {...SLIDES[side]} style={style}>
           {children}
@@ -49,7 +56,7 @@ export function SwapView({ side, style, children }: PropsWithChildren<{ side: 'l
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-const PRESS_SPRING = { duration: 200, dampingRatio: 0.6 };
+const PRESS_SPRING = { duration: 180, dampingRatio: 0.9 };
 
 /** Pressable that springs down while held. */
 export function Tap({ style, ...props }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {

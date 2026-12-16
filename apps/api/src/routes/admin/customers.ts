@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
-import { sendError } from "../../lib/errors.js";
+import { writeAuditLog } from "../../lib/audit.js";
+import { AppError, sendError } from "../../lib/errors.js";
+import { createResetCode, RESET_CODE_TTL_MINUTES } from "../../lib/password-reset.js";
 import { prisma } from "../../lib/prisma.js";
 
 export const listSchema = z.object({
@@ -48,6 +50,32 @@ export function createCustomersRouter(): Router {
       ]);
 
       res.json({ page: query.page, pageSize: query.pageSize, total, items });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // The code is shown to the admin once, to read out on a call to the registered number.
+  router.post("/:id/password-reset-code", async (req, res) => {
+    try {
+      const customer = await prisma.user.findFirst({
+        where: { id: req.params.id, roles: { some: { role: "customer" } } },
+        select: { id: true },
+      });
+      if (!customer) {
+        throw new AppError(404, "Customer not found", "NOT_FOUND");
+      }
+      const code = await createResetCode("customer", customer.id);
+
+      await writeAuditLog({
+        actorId: req.authUser!.id,
+        action: "customer.password_reset_code",
+        entityType: "user",
+        entityId: customer.id,
+        ip: req.ip,
+      });
+
+      res.status(201).json({ code, expiresInMinutes: RESET_CODE_TTL_MINUTES });
     } catch (error) {
       sendError(res, error);
     }

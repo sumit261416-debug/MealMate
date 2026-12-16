@@ -25,11 +25,11 @@ export function createAdminRouter(config: AppConfig): Router {
   router.use("/partners", createPartnersRouter(config));
   router.use("/customers", createCustomersRouter());
   router.use("/menus", createMenusRouter());
-  router.use("/orders", createOrdersRouter());
+  router.use("/orders", createOrdersRouter(config));
   router.use("/service-config", createServiceConfigRouter());
   router.use("/support", createSupportRouter());
   router.use("/audit", createAuditRouter());
-  router.use("/refunds", createRefundsRouter());
+  router.use("/refunds", createRefundsRouter(config));
   router.use("/deliveries", createDeliveriesRouter());
   router.use("/payments", createPaymentsRouter());
   router.use("/documents", createDocumentsRouter(config));

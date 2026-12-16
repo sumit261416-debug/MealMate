@@ -11,6 +11,9 @@
     "react-native": "*",
     "react-native-safe-area-context": "*",
     "react-native-reanimated": "*",
-    "react-native-worklets": "*"
+    "react-native-worklets": "*",
+    "react-native-screens": "*",
+    "expo-constants": "*",
+    "expo-notifications": "*"
   }
 }

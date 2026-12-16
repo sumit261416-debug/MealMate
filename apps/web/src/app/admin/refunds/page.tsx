@@ -15,6 +15,7 @@ type Refund = {
   createdAt: string;
   decisionNote: string | null;
   payment: {
+    provider: string;
     providerRef: string | null;
     order: {
       id: string;
@@ -61,6 +62,12 @@ function RefundsInner() {
       decisionNote = window.prompt("Rejection note (required)")?.trim();
       if (!decisionNote) return;
     }
+    if (
+      decision === "processed" &&
+      !window.confirm("Mark this refund as done? Only do this after you have sent the money back yourself.")
+    ) {
+      return;
+    }
     setBusyId(id);
     try {
       await adminFetch(`/refunds/${id}/decision`, {
@@ -75,11 +82,25 @@ function RefundsInner() {
     }
   }
 
+  /** Tries the payment gateway again for an approved refund it didn't take. */
+  async function send(id: string) {
+    setBusyId(id);
+    setError(null);
+    try {
+      await adminFetch(`/refunds/${id}/send`, { method: "POST" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Refund not sent");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div>
       <PageHeader
-        title="Refund requests"
-        description="Approve, reject, or mark refunds processed. Decisions are audited."
+        title="Refunds"
+        description="Approving sends the money back through the payment gateway. Approved refunds the gateway didn't take wait here to be sent again, or refunded by hand. Decisions are audited."
       />
       <AdminListChrome
         loading={loading && !data}
@@ -108,7 +129,7 @@ function RefundsInner() {
             >
               <option value="">All statuses</option>
               <option value="requested">Requested</option>
-              <option value="approved">Approved</option>
+              <option value="approved">Approved, not sent</option>
               <option value="rejected">Rejected</option>
               <option value="processed">Processed</option>
             </select>
@@ -143,7 +164,12 @@ function RefundsInner() {
                     </div>
                   </td>
                   <td>{formatInrFromPaise(refund.amountPaise)}</td>
-                  <td>{refund.reason}</td>
+                  <td>
+                    <div className="stack-sm">
+                      <span>{refund.reason}</span>
+                      {refund.decisionNote ? <span className="muted">{refund.decisionNote}</span> : null}
+                    </div>
+                  </td>
                   <td>
                     <Badge
                       tone={
@@ -154,8 +180,9 @@ function RefundsInner() {
                             : "ok"
                       }
                     >
-                      {refund.status}
+                      {refund.status === "approved" ? "approved, not sent" : refund.status}
                     </Badge>
+                    <div className="muted">{refund.payment.provider}</div>
                   </td>
                   <td>{formatDateTime(refund.createdAt)}</td>
                   <td>
@@ -168,7 +195,7 @@ function RefundsInner() {
                             disabled={busyId === refund.id}
                             onClick={() => void decide(refund.id, "approved")}
                           >
-                            Approve
+                            Approve &amp; refund
                           </button>
                           <button
                             className="btn danger"
@@ -181,14 +208,24 @@ function RefundsInner() {
                         </>
                       ) : null}
                       {refund.status === "approved" ? (
-                        <button
-                          className="btn secondary"
-                          type="button"
-                          disabled={busyId === refund.id}
-                          onClick={() => void decide(refund.id, "processed")}
-                        >
-                          Mark processed
-                        </button>
+                        <>
+                          <button
+                            className="btn"
+                            type="button"
+                            disabled={busyId === refund.id}
+                            onClick={() => void send(refund.id)}
+                          >
+                            {busyId === refund.id ? "Sending…" : "Send refund"}
+                          </button>
+                          <button
+                            className="btn secondary"
+                            type="button"
+                            disabled={busyId === refund.id}
+                            onClick={() => void decide(refund.id, "processed")}
+                          >
+                            Refunded by hand
+                          </button>
+                        </>
                       ) : null}
                     </div>
                   </td>

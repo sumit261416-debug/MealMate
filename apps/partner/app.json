@@ -41,7 +41,7 @@
       "expo-secure-store",
       [
         "expo-image-picker",
-        { "photosPermission": "MealMate Partner opens your photos so you can upload your licence and ID proof." }
+        { "photosPermission": "MealMate Partner opens your photos so you can upload dish photos, your licence and ID proof." }
       ],
       [
         "expo-location",
@@ -49,7 +49,16 @@
           "locationWhenInUsePermission": "MealMate uses your location to pin your kitchen so nearby customers can order.",
           "locationAlwaysAndWhenInUsePermission": "MealMate uses your location to pin your kitchen so nearby customers can order."
         }
-      ]
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#e8850c",
+          "defaultChannel": "orders"
+        }
+      ],
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true

@@ -1,5 +1,8 @@
+import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
+import { unregisterPush } from '@mealmate/ui';
+import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
 export type RoleName = 'customer' | 'kitchen_partner' | 'admin';
@@ -14,6 +17,8 @@ export type MenuItem = {
   allergens: string | null;
   dailyCapacity: number | null;
   isAvailable: boolean;
+  /** The kitchen's photo of the dish, or null. */
+  imageUrl: string | null;
 };
 
 export type Menu = {
@@ -76,16 +81,29 @@ export type OrderItem = {
   quantity: number;
 };
 
+export type OrderStatus =
+  | 'pending_payment'
+  | 'payment_failed'
+  | 'placed'
+  | 'accepted'
+  | 'preparing'
+  | 'ready'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'cancelled';
+
+export type PaymentStatus =
+  | 'created'
+  | 'requires_action'
+  | 'succeeded'
+  | 'failed'
+  | 'refund_pending'
+  | 'partially_refunded'
+  | 'refunded';
+
 export type Order = {
   id: string;
-  status:
-    | 'placed'
-    | 'accepted'
-    | 'preparing'
-    | 'ready'
-    | 'out_for_delivery'
-    | 'delivered'
-    | 'cancelled';
+  status: OrderStatus;
   fulfillment: Fulfillment;
   distanceMeters: number | null;
   subtotalPaise: number;
@@ -97,14 +115,38 @@ export type Order = {
   items: OrderItem[];
   mealSlot?: MealSlot;
   address?: CustomerAddress;
+  notes: string | null;
+  taxPaise: number;
   partner?: {
     id: string;
     businessName: string;
     contactPhone: string | null;
+    contactEmail: string | null;
     address: string | null;
     latitude: number | null;
     longitude: number | null;
+    offersDelivery: boolean;
+    offersPickup: boolean;
+    isOpen: boolean;
   };
+};
+
+export type RefundStatus = 'requested' | 'approved' | 'rejected' | 'processed';
+
+/** One order with everything its details screen shows. */
+export type OrderDetails = Order & {
+  statusHistory: { id: string; fromStatus: OrderStatus | null; toStatus: OrderStatus; note: string | null; createdAt: string }[];
+  payments: {
+    provider: string;
+    providerRef: string | null;
+    status: PaymentStatus;
+    amountPaise: number;
+    createdAt: string;
+    updatedAt: string;
+    refunds: { amountPaise: number; status: RefundStatus; createdAt: string }[];
+  }[];
+  /** Whether the customer can cancel it now, worked out by the API from the cancellation policy. */
+  cancellation: { allowed: boolean; until: string | null; refundPaise: number; reason: string | null };
 };
 
 export type Subscription = {
@@ -286,32 +328,116 @@ async function startSession(path: string, body: object) {
 
 export const signIn = (email: string, password: string) => startSession('/auth/login', { email, password });
 
-export const signUp = (input: { fullName: string; email: string; phone: string; password: string }) =>
-  startSession('/auth/customer/signup', input);
+export type SignUpInput = { fullName: string; email: string; phone: string; password: string };
+
+/** How long an emailed code works, and the wait before asking for another. */
+type CodeTimes = { expiresInMinutes: number; resendInSeconds: number };
+
+/** Checks the details and emails a code. `codeSent: false`: sign up without one. */
+export const requestSignupCode = (input: SignUpInput) =>
+  apiFetch<CodeTimes & { codeSent: boolean }>('/auth/customer/signup/otp', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export const signUp = (input: SignUpInput & { code?: string }) => startSession('/auth/customer/signup', input);
+
+/** Emails a reset code to the account. Same answer for unknown emails. */
+export const requestPasswordReset = (email: string) =>
+  apiFetch<CodeTimes>('/auth/customer/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+
+/** Sets the new password with the code, then signs in with it. */
+export async function resetPassword(email: string, code: string, password: string) {
+  await apiFetch<{ success: true }>('/auth/customer/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, password }),
+  });
+  await signIn(email, password);
+}
 
 export function signOut() {
   clearCart();
+  // Sent while the session still works: this phone stops getting the account's notifications.
+  unregisterPush((token) => apiFetch('/push/devices', { method: 'DELETE', body: JSON.stringify({ token }) }));
   setToken(null);
 }
+
+const GPS_WAIT_MS = 15_000;
+const RECENT_FIX_MS = 10 * 60_000;
 
 /** Device GPS position, or null if location access is denied or no fix is available. */
 export async function devicePoint(): Promise<Point | null> {
   const { granted } = await Location.requestForegroundPermissionsAsync();
   if (!granted) return null;
   try {
-    const { coords } = await Location.getCurrentPositionAsync();
-    return { latitude: coords.latitude, longitude: coords.longitude };
+    // Indoors a fresh GPS fix can take minutes, so after a while settle for a recent known one.
+    const fresh = Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), GPS_WAIT_MS));
+    const position =
+      (await Promise.race([fresh, timeout])) ??
+      (await Location.getLastKnownPositionAsync({ maxAge: RECENT_FIX_MS }));
+    if (!position) return null;
+    return { latitude: position.coords.latitude, longitude: position.coords.longitude };
   } catch {
     // Location services off or no fix yet: callers show their own message, not the native error chain.
     return null;
   }
 }
 
+/** The area around a point, like "Sector 62, Noida", or null if the phone can't look it up. */
+export async function placeName(point: Point): Promise<string | null> {
+  try {
+    const [place] = await Location.reverseGeocodeAsync(point);
+    const parts = [place?.district ?? place?.subregion, place?.city].filter((part): part is string => Boolean(part));
+    return [...new Set(parts)].join(', ') || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The street address at a point, like "B-14, Block C, Sector 62, Noida 201309", or null if the phone can't look it up. */
+export async function streetAddress(point: Point): Promise<string | null> {
+  try {
+    const [place] = await Location.reverseGeocodeAsync(point);
+    if (!place) return null;
+    // Android gives a ready-made line; iOS gives the pieces.
+    if (place.formattedAddress) return place.formattedAddress.replace(/,\s*India$/i, '');
+    const street = [place.streetNumber, place.street].filter(Boolean).join(' ');
+    const city = [place.city, place.postalCode].filter(Boolean).join(' ');
+    // iOS repeats pieces in different shapes ("A14, Industrial Area" and "A14 Industrial Area"), so compare letters only.
+    const letters = (text: string) => text.toLowerCase().replace(/[\s,.#/-]/g, '');
+    const parts: string[] = [];
+    for (const part of [place.name, street, place.district, city]) {
+      if (part && !parts.some((kept) => letters(kept).includes(letters(part)))) parts.push(part);
+    }
+    return parts.join(', ') || null;
+  } catch {
+    return null;
+  }
+}
+
+/** 350 m, 1 km, 1.5 km. */
+export const formatDistance = (meters: number) =>
+  meters < 1000 ? `${meters} m` : `${Number((meters / 1000).toFixed(1))} km`;
+
 /** Map pin of a saved address; addresses saved before pins existed have none. */
 export function addressPoint(address?: CustomerAddress): Point | null {
   return address?.latitude != null && address.longitude != null
     ? { latitude: address.latitude, longitude: address.longitude }
     : null;
+}
+
+/** An error from the API, with its `code` (e.g. ORDER_EXPIRED) for the app to act on. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public code?: string,
+  ) {
+    super(message);
+  }
 }
 
 // API Fetcher Helper
@@ -335,7 +461,7 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
     // Expired session or deleted account: return to the sign-in screen.
     if (response.status === 401 && currentToken) signOut();
     const errorMsg = data?.error || `Request failed with status ${response.status}`;
-    throw new Error(errorMsg);
+    throw new ApiError(errorMsg, data?.code);
   }
 
   return data as T;
@@ -343,6 +469,12 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
 
 // API Services
 export const CustomerService = {
+  /** Registers this phone's Expo push token for order, refund and support updates. */
+  registerPush: (token: string) =>
+    apiFetch<{ success: true }>('/push/devices', {
+      method: 'POST',
+      body: JSON.stringify({ token, app: 'customer', platform: Platform.OS }),
+    }),
   getMe: () => apiFetch<Me>('/auth/me'),
   deleteAccount: () => apiFetch<{ success: true }>('/customer/account', { method: 'DELETE' }),
   getMealSlots: () => apiFetch<MealSlot[]>('/customer/meal-slots'),
@@ -365,7 +497,7 @@ export const CustomerService = {
       body: JSON.stringify(payload),
     }),
   getOrders: () => apiFetch<Order[]>('/customer/orders'),
-  getOrderDetails: (id: string) => apiFetch<Order>(`/customer/orders/${id}`),
+  getOrderDetails: (id: string) => apiFetch<OrderDetails>(`/customer/orders/${id}`),
   placeOrder: (payload: {
     partnerId: string;
     addressId: string;
@@ -379,6 +511,20 @@ export const CustomerService = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  startPayment: (orderId: string, returnUrl: string) =>
+    apiFetch<{ paymentId: string; provider: 'razorpay' | 'demo_gateway'; checkoutPath: string }>(
+      `/customer/orders/${orderId}/pay`,
+      { method: 'POST', body: JSON.stringify({ returnUrl }) },
+    ),
+  getPayment: (orderId: string) =>
+    apiFetch<{ orderStatus: OrderStatus; paymentStatus: PaymentStatus | null; totalPaise: number }>(
+      `/customer/orders/${orderId}/payment`,
+    ),
+  cancelOrder: (orderId: string, reason?: string) =>
+    apiFetch<{ success: true; refund: { amountPaise: number; status: 'processed' | 'approved' } | null }>(
+      `/customer/orders/${orderId}/cancel`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    ),
   getSubscriptions: () => apiFetch<Subscription[]>('/customer/subscriptions'),
   createSubscription: (payload: {
     partnerId: string;
@@ -399,3 +545,40 @@ export const CustomerService = {
       body: JSON.stringify(payload),
     }),
 };
+
+// Payments
+
+/** The link the payment page opens when it is done; `+native-intent` keeps the router off it. */
+export const PAYMENT_RETURN_PATH = 'payment-result';
+
+/**
+ * - paid: the kitchen has the order.
+ * - failed: the payment was declined; the customer can try again.
+ * - cancelled: the customer closed the payment page without paying.
+ * - processing: the bank hasn't confirmed yet; it shows up in My orders once it does.
+ * - closed: the order can't be paid any more (e.g. it expired); place it again.
+ */
+export type PaymentOutcome = 'paid' | 'failed' | 'cancelled' | 'processing' | 'closed';
+
+const PAID_STATUSES: OrderStatus[] = ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery', 'delivered'];
+
+/**
+ * Opens the payment page for an unpaid order in an in-app browser and returns what the API
+ * recorded. The page's own "success" is never trusted: the API checks the gateway's signature.
+ */
+export async function payForOrder(orderId: string): Promise<PaymentOutcome> {
+  if (Platform.OS === 'web') throw new ApiError('Online payment works in the MealMate app.');
+  const returnUrl = Linking.createURL(PAYMENT_RETURN_PATH);
+  const { checkoutPath } = await CustomerService.startPayment(orderId, returnUrl);
+  const result = await WebBrowser.openAuthSessionAsync(`${API_BASE_URL}${checkoutPath}`, returnUrl, {
+    // No "wants to use … to sign in" prompt on iOS, and no cookies kept from the payment.
+    preferEphemeralSession: true,
+  });
+  const { orderStatus, paymentStatus } = await CustomerService.getPayment(orderId);
+  if (PAID_STATUSES.includes(orderStatus)) return 'paid';
+  if (orderStatus === 'cancelled') return 'closed';
+  if (paymentStatus === 'failed') return 'failed';
+  // The page said it worked but the API hasn't seen it yet (e.g. a UPI app still confirming).
+  if (result.type === 'success' && result.url.includes('status=success')) return 'processing';
+  return 'cancelled';
+}

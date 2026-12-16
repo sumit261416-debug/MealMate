@@ -79,6 +79,8 @@ export function OrderCard({
       await onChanged();
     } catch (e) {
       alert('Could not update order', (e as Error).message);
+      // It may have been cancelled meanwhile: show what it is now.
+      void onChanged();
     } finally {
       setBusy(false);
     }
@@ -139,6 +141,17 @@ export function OrderCard({
           </Text>
         </View>
       )}
+      {order.status === 'cancelled' && (
+        <View style={styles.cancelled}>
+          <Ionicons name="close-circle" size={16} color={colors.danger} />
+          <Text style={styles.cancelledText}>
+            {order.cancellation?.note || 'Cancelled'}
+            {order.cancellation ? ` · ${formatTime(order.cancellation.createdAt)}` : ''}
+            {'\n'}
+            <Text style={styles.cancelledHint}>Don't prepare this order. Any payment goes back to the customer.</Text>
+          </Text>
+        </View>
+      )}
       {address?.instructions && <Text style={styles.note}>Delivery: {address.instructions}</Text>}
       {order.notes && <Text style={styles.note}>Note: {order.notes}</Text>}
 
@@ -190,4 +203,14 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   action: { marginTop: 4 },
+  cancelled: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'flex-start',
+    backgroundColor: colors.dangerSoft,
+    padding: 10,
+    borderRadius: radius.sm,
+  },
+  cancelledText: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.danger, lineHeight: 18 },
+  cancelledHint: { fontWeight: '500', color: colors.text },
 });

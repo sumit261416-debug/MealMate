@@ -5,20 +5,41 @@ import type { AppConfig } from "../../config.js";
 import { ACTIVE_ORDER_STATUSES, ERASED_USER } from "../../lib/account.js";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
+import { cancellationFor, indiaToday } from "../../lib/cancellation.js";
+import { notifyKitchenCancelled } from "../../lib/notifications.js";
 import { boundingBox, distanceMeters, pointSchema } from "../../lib/geo.js";
 import { getCustomerContent } from "../../lib/customer-content.js";
 import { getOpsPolicy } from "../../lib/ops-policy.js";
+import {
+  PAYMENT_WINDOW_MS,
+  UNPAID_ORDER_STATUSES,
+  createRazorpayOrder,
+  expireUnpaidOrders,
+  isAllowedReturnUrl,
+  issueRefunds,
+  openCancellationRefunds,
+  paymentProvider,
+  refundablePaise,
+  reconcilePayment,
+  signCheckoutToken,
+} from "../../lib/payments.js";
+import { RESET_TICKET_SUBJECT } from "../../lib/password-reset.js";
+import { apiOrigin, withImageUrl } from "../../lib/dish-photos.js";
 import { prisma } from "../../lib/prisma.js";
 import { createRequireAuth, requireRoles } from "../../middleware/auth.js";
 
-/** Kitchen details a customer sees once they have ordered (needed for pickup). */
+/** Kitchen details a customer sees once they have ordered: to call it, find it, or pick up. */
 const orderedKitchenSelect = {
   id: true,
   businessName: true,
   contactPhone: true,
+  contactEmail: true,
   address: true,
   latitude: true,
   longitude: true,
+  offersDelivery: true,
+  offersPickup: true,
+  isOpen: true,
 } as const;
 
 export const nearbySchema = z.object({
@@ -52,6 +73,15 @@ export const placeOrderSchema = z.object({
       }),
     )
     .min(1),
+});
+
+export const startPaymentSchema = z.object({
+  // Where the payment page sends the customer when it is done, e.g. mealmate://payment-result.
+  returnUrl: z.string().min(1).max(300),
+});
+
+export const cancelOrderSchema = z.object({
+  reason: z.string().trim().max(200).optional(),
 });
 
 export const createSubscriptionSchema = z.object({
@@ -100,6 +130,7 @@ export function createCustomerRouter(config: AppConfig): Router {
     try {
       const { lat, lng } = nearbySchema.parse(req.query);
       const origin = { latitude: lat, longitude: lng };
+      const mediaOrigin = apiOrigin(req);
       const policy = await getOpsPolicy();
 
       const kitchens = await prisma.kitchenPartner.findMany({
@@ -126,8 +157,9 @@ export function createCustomerRouter(config: AppConfig): Router {
         platformFeePaise: policy.platformFeePaise,
         kitchens: kitchens
           // The bounding box only matches rows with coordinates.
-          .map(({ latitude, longitude, ...kitchen }) => ({
+          .map(({ latitude, longitude, menus, ...kitchen }) => ({
             ...kitchen,
+            menus: menus.map((menu) => ({ ...menu, items: menu.items.map((item) => withImageUrl(item, mediaOrigin)) })),
             distanceMeters: distanceMeters(origin, { latitude: latitude!, longitude: longitude! }),
           }))
           .filter((kitchen) => kitchen.distanceMeters <= policy.serviceRadiusMeters)
@@ -212,6 +244,7 @@ export function createCustomerRouter(config: AppConfig): Router {
   // 4. Orders
   router.get("/orders", requireAuth, requireCustomer, async (req, res) => {
     try {
+      await expireUnpaidOrders(req.authUser!.id);
       const orders = await prisma.order.findMany({
         where: { customerId: req.authUser!.id },
         include: {
@@ -241,6 +274,18 @@ export function createCustomerRouter(config: AppConfig): Router {
           statusHistory: {
             orderBy: { createdAt: "asc" },
           },
+          payments: {
+            orderBy: { createdAt: "desc" },
+            select: {
+              provider: true,
+              providerRef: true,
+              status: true,
+              amountPaise: true,
+              createdAt: true,
+              updatedAt: true,
+              refunds: { select: { amountPaise: true, status: true, createdAt: true }, orderBy: { createdAt: "desc" } },
+            },
+          },
         },
       });
 
@@ -248,7 +293,7 @@ export function createCustomerRouter(config: AppConfig): Router {
         throw new AppError(404, "Order not found", "NOT_FOUND");
       }
 
-      res.json(order);
+      res.json({ ...order, cancellation: cancellationFor(order, refundablePaise(order.payments), await getOpsPolicy()) });
     } catch (error) {
       sendError(res, error);
     }
@@ -258,6 +303,9 @@ export function createCustomerRouter(config: AppConfig): Router {
     try {
       const body = placeOrderSchema.parse(req.body);
       const customerId = req.authUser!.id;
+      if (!paymentProvider(config)) {
+        throw new AppError(503, "Online payment is not set up yet, so orders can't be placed.", "PAYMENTS_UNAVAILABLE");
+      }
 
       const [address, partner, mealSlot, policy] = await Promise.all([
         prisma.customerAddress.findFirst({ where: { id: body.addressId, userId: customerId } }),
@@ -327,7 +375,7 @@ export function createCustomerRouter(config: AppConfig): Router {
       const platformFeePaise = policy.platformFeePaise;
       const totalPaise = subtotalPaise + deliveryFeePaise + platformFeePaise;
 
-      const deliveryDate = body.deliveryDate ? new Date(body.deliveryDate) : new Date();
+      const deliveryDate = body.deliveryDate ? new Date(body.deliveryDate) : indiaToday();
 
       // Create order transaction
       const order = await prisma.$transaction(async (tx) => {
@@ -337,7 +385,8 @@ export function createCustomerRouter(config: AppConfig): Router {
             partnerId: partner.id,
             addressId: address.id,
             mealSlotId: mealSlot.id,
-            status: "placed",
+            // The kitchen sees it once it is paid (see POST /orders/:id/pay).
+            status: "pending_payment",
             fulfillment: body.fulfillment,
             distanceMeters: distance,
             subtotalPaise,
@@ -352,8 +401,8 @@ export function createCustomerRouter(config: AppConfig): Router {
             statusHistory: {
               create: {
                 fromStatus: null,
-                toStatus: "placed",
-                note: "Order confirmed by customer",
+                toStatus: "pending_payment",
+                note: "Order confirmed by customer, waiting for payment",
               },
             },
           },
@@ -383,22 +432,176 @@ export function createCustomerRouter(config: AppConfig): Router {
     }
   });
 
+  // Starts (or resumes) paying for an unpaid order: returns the checkout page to open in a browser.
+  router.post("/orders/:id/pay", requireAuth, requireCustomer, async (req, res) => {
+    try {
+      const { returnUrl } = startPaymentSchema.parse(req.body);
+      if (!isAllowedReturnUrl(returnUrl, config)) {
+        throw new AppError(400, "Invalid return link", "INVALID_RETURN_URL");
+      }
+      const provider = paymentProvider(config);
+      if (!provider) {
+        throw new AppError(503, "Online payment is not set up yet.", "PAYMENTS_UNAVAILABLE");
+      }
+      const order = await prisma.order.findFirst({
+        where: { id: req.params.id as string, customerId: req.authUser!.id },
+        include: { payments: { orderBy: { createdAt: "desc" } } },
+      });
+      if (!order) throw new AppError(404, "Order not found", "NOT_FOUND");
+      if (order.payments.some((p) => p.status === "succeeded")) {
+        throw new AppError(409, "This order is already paid.", "ALREADY_PAID");
+      }
+      if (!UNPAID_ORDER_STATUSES.includes(order.status)) {
+        throw new AppError(409, "This order can't be paid any more. Please place it again.", "ORDER_NOT_PAYABLE");
+      }
+      if (Date.now() - order.createdAt.getTime() > PAYMENT_WINDOW_MS) {
+        await expireUnpaidOrders(order.customerId);
+        throw new AppError(409, "This order wasn't paid in time. Please place it again.", "ORDER_EXPIRED");
+      }
+
+      // One gateway order per MealMate order, reused for retries, so it can never be paid twice.
+      let payment = order.payments.find((p) => p.provider === provider && p.status !== "refunded");
+      if (!payment) {
+        payment = await prisma.payment.create({
+          data: { orderId: order.id, provider, amountPaise: order.totalPaise, currency: "INR" },
+        });
+      }
+      if (order.status === "payment_failed" || payment.status === "failed") {
+        // Trying again after a failed attempt.
+        const retry = payment;
+        await prisma.$transaction(async (tx) => {
+          await tx.payment.updateMany({ where: { id: retry.id, status: "failed" }, data: { status: "created" } });
+          const reopened = await tx.order.updateMany({
+            where: { id: order.id, status: "payment_failed" },
+            data: { status: "pending_payment" },
+          });
+          if (reopened.count > 0) {
+            await tx.orderStatusHistory.create({
+              data: { orderId: order.id, fromStatus: "payment_failed", toStatus: "pending_payment", note: "Trying payment again" },
+            });
+          }
+        });
+      }
+      if (provider === "razorpay" && !payment.providerOrderId) {
+        const providerOrderId = await createRazorpayOrder(config, {
+          amountPaise: payment.amountPaise,
+          receipt: order.id,
+          orderId: order.id,
+        });
+        payment = await prisma.payment.update({ where: { id: payment.id }, data: { providerOrderId } });
+      }
+
+      const token = await signCheckoutToken(payment.id, returnUrl, config.JWT_SECRET);
+      res.json({ paymentId: payment.id, provider, checkoutPath: `/payments/checkout/${token}` });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // Where an order's payment stands. Asks the gateway when the result hasn't arrived yet
+  // (e.g. the customer closed the payment page right after paying).
+  router.get("/orders/:id/payment", requireAuth, requireCustomer, async (req, res) => {
+    try {
+      const where = { id: req.params.id as string, customerId: req.authUser!.id };
+      const order = await prisma.order.findFirst({
+        where,
+        include: { payments: { orderBy: { createdAt: "desc" }, take: 1 } },
+      });
+      if (!order) throw new AppError(404, "Order not found", "NOT_FOUND");
+      const [payment] = order.payments;
+      if (payment && UNPAID_ORDER_STATUSES.includes(order.status)) {
+        await reconcilePayment(config, payment).catch((err) => console.error("Payment status check failed", err));
+      }
+      const fresh = await prisma.order.findFirst({
+        where,
+        select: {
+          status: true,
+          totalPaise: true,
+          payments: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, provider: true } },
+        },
+      });
+      res.json({
+        orderStatus: fresh!.status,
+        paymentStatus: fresh!.payments[0]?.status ?? null,
+        totalPaise: fresh!.totalPaise,
+      });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // Cancel an order, as the cancellation policy allows (see lib/cancellation.ts). Paid orders are
+  // refunded in full to the original payment method straight away.
+  router.post("/orders/:id/cancel", requireAuth, requireCustomer, async (req, res) => {
+    try {
+      const { reason } = cancelOrderSchema.parse(req.body ?? {});
+      const customerId = req.authUser!.id;
+      const order = await prisma.order.findFirst({
+        where: { id: req.params.id as string, customerId },
+        include: { mealSlot: true, payments: { include: { refunds: true } } },
+      });
+      if (!order) throw new AppError(404, "Order not found", "NOT_FOUND");
+      const cancellation = cancellationFor(order, refundablePaise(order.payments), await getOpsPolicy());
+      if (!cancellation.allowed) {
+        throw new AppError(409, cancellation.reason ?? "This order can't be cancelled.", "ORDER_NOT_CANCELLABLE");
+      }
+      const note = `Cancelled by customer${reason ? `: ${reason}` : ""}`;
+
+      const refund = await prisma.$transaction(async (tx) => {
+        const cancelled = await tx.order.updateMany({
+          where: { id: order.id, status: order.status },
+          data: { status: "cancelled" },
+        });
+        if (cancelled.count === 0) throw new AppError(409, "This order just changed. Pull to refresh.", "ORDER_CHANGED");
+        await tx.orderStatusHistory.create({
+          data: { orderId: order.id, fromStatus: order.status, toStatus: "cancelled", note, actorId: customerId },
+        });
+        return openCancellationRefunds(tx, order.id, note, {
+          note: "Approved automatically: cancelled within the cancellation policy",
+        });
+      });
+
+      await writeAuditLog({
+        actorId: customerId,
+        action: "order.cancelled_by_customer",
+        entityType: "order",
+        entityId: order.id,
+        metadata: { from: order.status, reason: reason ?? null, refundPaise: refund.amountPaise },
+        ip: req.ip,
+      });
+
+      if (!UNPAID_ORDER_STATUSES.includes(order.status)) void notifyKitchenCancelled(order.id, note);
+      res.json({
+        success: true,
+        refund: refund.refundIds.length
+          ? { amountPaise: refund.amountPaise, status: await issueRefunds(config, refund.refundIds, "customer_cancellation") }
+          : null,
+      });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
   // 5. Account deletion (required by the app stores). Customers with order, subscription,
   // ticket or review history keep those records, so the account is deactivated and
   // personal data (profile, addresses) erased instead of the row being removed.
   router.delete("/account", requireAuth, requireRoles("customer"), async (req, res) => {
     try {
       const userId = req.authUser!.id;
-      const [activeOrderCount, user] = await Promise.all([
-        prisma.order.count({ where: { customerId: userId, status: { in: ACTIVE_ORDER_STATUSES } } }),
-        prisma.user.findUniqueOrThrow({
-          where: { id: userId },
-          select: { _count: { select: { orders: true, subscriptions: true, supportTickets: true, reviews: true } } },
-        }),
-      ]);
+      const activeOrderCount = await prisma.order.count({
+        where: { customerId: userId, status: { in: ACTIVE_ORDER_STATUSES } },
+      });
       if (activeOrderCount > 0) {
         throw new AppError(400, "Wait for your orders in progress to finish before deleting your account.", "ACTIVE_ORDERS");
       }
+
+      // Password reset requests hold the name and email, are not history, and would block deleting the user.
+      await prisma.supportTicket.deleteMany({ where: { requesterId: userId, subject: RESET_TICKET_SUBJECT.customer } });
+      await prisma.otpCode.deleteMany({ where: { purpose: "password_reset", target: userId } });
+      const user = await prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { _count: { select: { orders: true, subscriptions: true, supportTickets: true, reviews: true } } },
+      });
 
       const hasHistory = Object.values(user._count).some((count) => count > 0);
       if (hasHistory) {
@@ -408,6 +611,8 @@ export function createCustomerRouter(config: AppConfig): Router {
             where: { customerId: userId, status: { in: ["pending_payment", "active", "paused"] } },
             data: { status: "cancelled" },
           }),
+          // The phones stop getting notifications for the erased account.
+          prisma.pushDevice.deleteMany({ where: { userId } }),
           prisma.user.update({ where: { id: userId }, data: ERASED_USER }),
         ]);
       } else {

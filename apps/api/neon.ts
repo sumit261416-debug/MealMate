@@ -68,12 +68,36 @@ async function bundleAdmin({ source }: { source: string }) {
 // Lets the API trust the visitor addresses the admin panel sends.
 const PANEL_SECRET = { value: process.env.PANEL_SECRET, required: true } as const;
 
+/** Sign-up and reset codes by email. Off until these are in .env.production.local. */
+const optional = (name: string) => ({ value: process.env[name], required: false }) as const;
+const MESSAGING = Object.fromEntries(
+  [
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USER",
+    "SMTP_PASS",
+    "MAIL_FROM",
+  ].map((name) => [name, optional(name)]),
+);
+
+/**
+ * Razorpay keys and webhook secret, from .env.production.local. Without the two keys the live API
+ * refuses new orders: the test checkout that takes no money never runs in production.
+ */
+const PAYMENTS = Object.fromEntries(
+  ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"].map((name) => [name, optional(name)]),
+);
+
+/** Only needed once "Enhanced security for push notifications" is turned on in the Expo dashboard. */
+const PUSH = { EXPO_ACCESS_TOKEN: optional("EXPO_ACCESS_TOKEN") };
+
 export default defineConfig({
   // Declare your Neon services here
   auth: false,
   buckets: {
     documents: {}, // Kitchen partners' licences and ID proofs. Private.
     downloads: { access: "public_read" }, // App files (APK) that anyone with the link can download.
+    media: { access: "public_read" }, // Dish photos the apps show to everyone. Each upload gets a new key.
   },
   functions: {
     api: {
@@ -84,6 +108,9 @@ export default defineConfig({
         NODE_ENV: "production",
         JWT_SECRET: { value: process.env.JWT_SECRET, required: true },
         PANEL_SECRET,
+        ...MESSAGING,
+        ...PAYMENTS,
+        ...PUSH,
       },
     },
     admin: { name: "Admin panel", source: "./functions/admin.ts", bundler: bundleAdmin, env: { PANEL_SECRET } },

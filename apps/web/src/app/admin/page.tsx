@@ -15,6 +15,7 @@ type Dashboard = {
   customers: number;
   menusPendingReview: number;
   refundRequested: number;
+  refundApproved?: number;
   unassignedDeliveries: number;
   ordersBySlot: { code: string; displayName: string; openOrders: number }[];
   charts?: {
@@ -80,10 +81,10 @@ export default function DashboardPage() {
       },
       {
         key: "refunds",
-        label: "Refund requests",
-        value: data.refundRequested ?? 0,
-        hint: "Needs decision",
-        href: "/admin/refunds?status=requested",
+        label: "Refunds to handle",
+        value: (data.refundRequested ?? 0) + (data.refundApproved ?? 0),
+        hint: `${data.refundRequested ?? 0} to decide · ${data.refundApproved ?? 0} to send`,
+        href: `/admin/refunds?status=${data.refundRequested || !data.refundApproved ? "requested" : "approved"}`,
         tone: "mm-dash-tone-warn",
       },
       {
@@ -169,7 +170,8 @@ export default function DashboardPage() {
                   {(data.pendingPartners ?? 0) +
                     (data.menusPendingReview ?? 0) +
                     (data.openTickets ?? 0) +
-                    (data.refundRequested ?? 0)}
+                    (data.refundRequested ?? 0) +
+                    (data.refundApproved ?? 0)}
                 </span>
               </div>
               <div className="mm-dash-pill">

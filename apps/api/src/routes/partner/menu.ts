@@ -1,8 +1,19 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
+import multer from "multer";
 import { z } from "zod";
 import { writeAuditLog } from "../../lib/audit.js";
+import {
+  apiOrigin,
+  detectPhoto,
+  dishPhotoKey,
+  MAX_PHOTO_BYTES,
+  removeDishPhotoFile,
+  stripPhotoMetadata,
+  withImageUrl,
+} from "../../lib/dish-photos.js";
 import { AppError, sendError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
+import { writePublicFile } from "../../lib/storage.js";
 
 export const createItemSchema = z.object({
   menuId: z.string().optional(),
@@ -25,8 +36,33 @@ export const updateItemSchema = z.object({
   isAvailable: z.boolean().optional(),
 });
 
+const photoUpload = multer({ limits: { fileSize: MAX_PHOTO_BYTES, files: 1 } }).single("photo");
+
+function parsePhotoUpload(req: Request, res: Response): Promise<void> {
+  return new Promise((resolve, reject) =>
+    photoUpload(req, res, (error: unknown) => {
+      if (!error) resolve();
+      else if (error instanceof multer.MulterError) {
+        reject(
+          new AppError(
+            400,
+            error.code === "LIMIT_FILE_SIZE" ? "Photos must be 5 MB or smaller" : error.message,
+            "INVALID_PHOTO",
+          ),
+        );
+      } else reject(error);
+    }),
+  );
+}
+
 export function createPartnerMenuRouter(): Router {
   const router = Router();
+
+  async function findOwnItem(id: string, partnerId: string) {
+    const item = await prisma.menuItem.findFirst({ where: { id, menu: { partnerId } } });
+    if (!item) throw new AppError(404, "Menu item not found", "NOT_FOUND");
+    return item;
+  }
 
   router.get("/", async (req, res) => {
     try {
@@ -54,7 +90,8 @@ export function createPartnerMenuRouter(): Router {
         menus = [newMenu];
       }
 
-      res.json(menus);
+      const origin = apiOrigin(req);
+      res.json(menus.map((menu) => ({ ...menu, items: menu.items.map((item) => withImageUrl(item, origin)) })));
     } catch (error) {
       sendError(res, error);
     }
@@ -106,7 +143,7 @@ export function createPartnerMenuRouter(): Router {
         ip: req.ip,
       });
 
-      res.status(201).json(item);
+      res.status(201).json(withImageUrl(item, apiOrigin(req)));
     } catch (error) {
       sendError(res, error);
     }
@@ -150,7 +187,7 @@ export function createPartnerMenuRouter(): Router {
         },
       });
 
-      res.json(updated);
+      res.json(withImageUrl(updated, apiOrigin(req)));
     } catch (error) {
       sendError(res, error);
     }
@@ -174,8 +211,83 @@ export function createPartnerMenuRouter(): Router {
       await prisma.menuItem.delete({
         where: { id: item.id },
       });
+      removeDishPhotoFile(item.imageKey);
 
       res.json({ success: true, deletedId: item.id });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // The dish photo customers see. Each upload replaces the one before.
+  router.put("/items/:id/photo", async (req, res) => {
+    try {
+      const partnerId = req.authPartner!.id;
+      const item = await findOwnItem(req.params.id, partnerId);
+      await parsePhotoUpload(req, res);
+
+      const file = req.file;
+      const kind = file && detectPhoto(file.buffer);
+      if (!file || !kind) {
+        throw new AppError(400, "Upload a JPG or PNG photo", "INVALID_PHOTO");
+      }
+      const photo = stripPhotoMetadata(file.buffer, kind);
+      if (!photo) {
+        throw new AppError(400, "This photo couldn't be read. Try another one.", "INVALID_PHOTO");
+      }
+
+      const imageKey = dishPhotoKey(item.id, kind);
+      await writePublicFile(imageKey, photo, kind.mimeType);
+      // Only if the photo is still the one read above: of two uploads at once, one wins and nothing is orphaned.
+      const { count } = await prisma.menuItem.updateMany({
+        where: { id: item.id, imageKey: item.imageKey },
+        data: { imageKey },
+      });
+      if (count === 0) {
+        removeDishPhotoFile(imageKey);
+        throw new AppError(409, "This dish changed meanwhile. Try again.", "PHOTO_CHANGED");
+      }
+      removeDishPhotoFile(item.imageKey);
+
+      await writeAuditLog({
+        actorId: req.authUser!.id,
+        action: "partner.menu_item.photo_updated",
+        entityType: "menu_item",
+        entityId: item.id,
+        metadata: { partnerId, bytes: photo.length, replaced: item.imageKey !== null },
+        ip: req.ip,
+      });
+
+      res.json(withImageUrl({ ...item, imageKey }, apiOrigin(req)));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  router.delete("/items/:id/photo", async (req, res) => {
+    try {
+      const partnerId = req.authPartner!.id;
+      const item = await findOwnItem(req.params.id, partnerId);
+      if (item.imageKey) {
+        const { count } = await prisma.menuItem.updateMany({
+          where: { id: item.id, imageKey: item.imageKey },
+          data: { imageKey: null },
+        });
+        if (count === 0) {
+          throw new AppError(409, "This dish changed meanwhile. Try again.", "PHOTO_CHANGED");
+        }
+        removeDishPhotoFile(item.imageKey);
+        await writeAuditLog({
+          actorId: req.authUser!.id,
+          action: "partner.menu_item.photo_removed",
+          entityType: "menu_item",
+          entityId: item.id,
+          metadata: { partnerId },
+          ip: req.ip,
+        });
+      }
+
+      res.json(withImageUrl({ ...item, imageKey: null }, apiOrigin(req)));
     } catch (error) {
       sendError(res, error);
     }

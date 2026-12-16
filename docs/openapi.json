@@ -33,6 +33,9 @@
       "name": "Customer: orders"
     },
     {
+      "name": "Payments"
+    },
+    {
       "name": "Partner: kitchen"
     },
     {
@@ -274,12 +277,13 @@
         }
       }
     },
-    "/v1/auth/customer/signup": {
+    "/v1/auth/customer/signup/otp": {
       "post": {
         "tags": [
           "Auth"
         ],
-        "summary": "Create a customer account",
+        "summary": "Email a sign-up code (customer)",
+        "description": "Checks the details, then emails a 6-digit code to the address. Send it as `code` to `POST /v1/auth/customer/signup`. `codeSent: false` means codes are off and no code is needed.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -321,6 +325,133 @@
                 "email": "asha@example.com",
                 "phone": "+919800000000",
                 "password": "at-least-8-characters"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "codeSent",
+                    "expiresInMinutes",
+                    "resendInSeconds"
+                  ],
+                  "properties": {
+                    "codeSent": {
+                      "type": "boolean"
+                    },
+                    "expiresInMinutes": {
+                      "type": "integer"
+                    },
+                    "resendInSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ACCOUNT_EXISTS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`OTP_COOLDOWN`: a code went out under a minute ago, or 5 in the last hour; `RATE_LIMITED`: 10 requests per 15 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`OTP_NOT_SENT`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/customer/signup": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create a customer account",
+        "description": "Send the `code` that `signup/otp` emailed. It works for 10 minutes and 5 attempts.",
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fullName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 100
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "format": "email"
+                  },
+                  "phone": {
+                    "type": "string",
+                    "pattern": "^\\+?\\d{10,13}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 200
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$"
+                  }
+                },
+                "required": [
+                  "fullName",
+                  "email",
+                  "phone",
+                  "password"
+                ]
+              },
+              "example": {
+                "fullName": "Asha Verma",
+                "email": "asha@example.com",
+                "phone": "+919800000000",
+                "password": "at-least-8-characters",
+                "code": "123456"
               }
             }
           }
@@ -386,7 +517,7 @@
             }
           },
           "400": {
-            "description": "`VALIDATION_ERROR`",
+            "description": "`VALIDATION_ERROR`, `OTP_REQUIRED`, `INVALID_OTP`",
             "content": {
               "application/json": {
                 "schema": {
@@ -418,13 +549,13 @@
         }
       }
     },
-    "/v1/auth/partner/signup": {
+    "/v1/auth/partner/signup/otp": {
       "post": {
         "tags": [
           "Auth"
         ],
-        "summary": "Create a kitchen partner account",
-        "description": "The kitchen starts as `draft`. Submit it for review with `POST /v1/partner/profile/submit`.",
+        "summary": "Email a sign-up code (kitchen partner)",
+        "description": "Same as the customer version, with the kitchen's `businessName`. Send the code to `POST /v1/auth/partner/signup`.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -478,6 +609,140 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "codeSent",
+                    "expiresInMinutes",
+                    "resendInSeconds"
+                  ],
+                  "properties": {
+                    "codeSent": {
+                      "type": "boolean"
+                    },
+                    "expiresInMinutes": {
+                      "type": "integer"
+                    },
+                    "resendInSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ACCOUNT_EXISTS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`OTP_COOLDOWN`, `RATE_LIMITED`: 10 requests per 15 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`OTP_NOT_SENT`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/partner/signup": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create a kitchen partner account",
+        "description": "Send the `code` that `signup/otp` emailed. The kitchen starts as `draft`. Submit it for review with `POST /v1/partner/profile/submit`.",
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fullName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 100
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "format": "email"
+                  },
+                  "phone": {
+                    "type": "string",
+                    "pattern": "^\\+?\\d{10,13}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 200
+                  },
+                  "businessName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 100
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$"
+                  }
+                },
+                "required": [
+                  "fullName",
+                  "email",
+                  "phone",
+                  "password",
+                  "businessName"
+                ]
+              },
+              "example": {
+                "fullName": "Asha Verma",
+                "businessName": "Asha's Kitchen",
+                "email": "asha@example.com",
+                "phone": "+919800000000",
+                "password": "at-least-8-characters",
+                "code": "123456"
+              }
+            }
+          }
+        },
+        "responses": {
           "201": {
             "description": "Success",
             "content": {
@@ -538,7 +803,7 @@
             }
           },
           "400": {
-            "description": "`VALIDATION_ERROR`",
+            "description": "`VALIDATION_ERROR`, `OTP_REQUIRED`, `INVALID_OTP`",
             "content": {
               "application/json": {
                 "schema": {
@@ -576,7 +841,7 @@
           "Auth"
         ],
         "summary": "Ask for a password reset code (kitchen partner)",
-        "description": "Opens a support ticket; an admin then calls the registered number with a code. The answer is the same whether or not the email has an account.",
+        "description": "Emails a 6-digit code to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with a code. The answer is the same whether or not the email has an account.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -610,11 +875,19 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "success"
+                    "success",
+                    "expiresInMinutes",
+                    "resendInSeconds"
                   ],
                   "properties": {
                     "success": {
                       "type": "boolean"
+                    },
+                    "expiresInMinutes": {
+                      "type": "integer"
+                    },
+                    "resendInSeconds": {
+                      "type": "integer"
                     }
                   }
                 }
@@ -650,7 +923,7 @@
           "Auth"
         ],
         "summary": "Set a new password with a reset code (kitchen partner)",
-        "description": "A code works once, for 30 minutes and 5 attempts. Every existing session is signed out.",
+        "description": "Takes the code from the email (10 minutes) or one an admin read out (30 minutes). A code works once, for 5 attempts, and only the newest code works. Every existing session is signed out.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -672,7 +945,7 @@
                   },
                   "code": {
                     "type": "string",
-                    "pattern": "^\\d{8}$"
+                    "pattern": "^\\d{6}$"
                   }
                 },
                 "required": [
@@ -683,7 +956,176 @@
               },
               "example": {
                 "email": "asha@example.com",
-                "code": "01234567",
+                "code": "012345",
+                "password": "at-least-8-characters"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`, `INVALID_RESET_CODE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: 20 attempts per 15 minutes, shared with forgot-password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/customer/forgot-password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Ask for a password reset code (customer)",
+        "description": "Emails a 6-digit code to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with a code. The answer is the same whether or not the email has an account.",
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "format": "email"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              },
+              "example": {
+                "email": "asha@example.com"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "expiresInMinutes",
+                    "resendInSeconds"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "expiresInMinutes": {
+                      "type": "integer"
+                    },
+                    "resendInSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: 20 attempts per 15 minutes, shared with reset-password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/customer/reset-password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Set a new password with a reset code (customer)",
+        "description": "Takes the code from the email (10 minutes) or one an admin read out (30 minutes). A code works once, for 5 attempts, and only the newest code works. Every existing session is signed out.",
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 200
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password",
+                  "code"
+                ]
+              },
+              "example": {
+                "email": "asha@example.com",
+                "code": "012345",
                 "password": "at-least-8-characters"
               }
             }
@@ -848,6 +1290,186 @@
         }
       }
     },
+    "/v1/push/devices": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Register this phone for push notifications",
+        "description": "Call after sign-in and on every app launch with the Expo push token from `getExpoPushTokenAsync`. `app` is the app asking: customer accounts get order, refund and support updates; kitchen accounts get new and cancelled orders, approval and menu updates. A token already registered moves to the signed-in account. Tapping a notification opens `data.url` in the app.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "app": {
+                    "type": "string",
+                    "enum": [
+                      "customer",
+                      "partner"
+                    ]
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "ios",
+                      "android"
+                    ]
+                  }
+                },
+                "required": [
+                  "token",
+                  "app",
+                  "platform"
+                ]
+              },
+              "example": {
+                "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]",
+                "app": "customer",
+                "platform": "ios"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`, `FORBIDDEN`: the account doesn't have that app's role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Stop push notifications on this phone",
+        "description": "Call before signing out, while the session still works.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              },
+              "example": {
+                "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/customer/meal-slots": {
       "get": {
         "tags": [
@@ -980,7 +1602,103 @@
                                         "items": {
                                           "type": "array",
                                           "items": {
-                                            "$ref": "#/components/schemas/MenuItem"
+                                            "allOf": [
+                                              {
+                                                "type": "object",
+                                                "required": [
+                                                  "id",
+                                                  "menuId",
+                                                  "name",
+                                                  "description",
+                                                  "pricePaise",
+                                                  "isVeg",
+                                                  "allergens",
+                                                  "dailyCapacity",
+                                                  "isAvailable",
+                                                  "createdAt",
+                                                  "updatedAt"
+                                                ],
+                                                "properties": {
+                                                  "id": {
+                                                    "type": "string"
+                                                  },
+                                                  "menuId": {
+                                                    "type": "string"
+                                                  },
+                                                  "name": {
+                                                    "type": "string"
+                                                  },
+                                                  "description": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "pricePaise": {
+                                                    "type": "integer",
+                                                    "description": "Amount in paise (100 = ₹1)"
+                                                  },
+                                                  "isVeg": {
+                                                    "type": "boolean"
+                                                  },
+                                                  "allergens": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "dailyCapacity": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "integer"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "isAvailable": {
+                                                    "type": "boolean"
+                                                  },
+                                                  "createdAt": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                  },
+                                                  "updatedAt": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                  }
+                                                }
+                                              },
+                                              {
+                                                "type": "object",
+                                                "required": [
+                                                  "imageUrl"
+                                                ],
+                                                "properties": {
+                                                  "imageUrl": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string",
+                                                        "format": "uri",
+                                                        "description": "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good."
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              }
+                                            ]
                                           }
                                         }
                                       }
@@ -1365,9 +2083,13 @@
                               "id",
                               "businessName",
                               "contactPhone",
+                              "contactEmail",
                               "address",
                               "latitude",
-                              "longitude"
+                              "longitude",
+                              "offersDelivery",
+                              "offersPickup",
+                              "isOpen"
                             ],
                             "properties": {
                               "id": {
@@ -1377,6 +2099,16 @@
                                 "type": "string"
                               },
                               "contactPhone": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "contactEmail": {
                                 "anyOf": [
                                   {
                                     "type": "string"
@@ -1415,6 +2147,15 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "offersDelivery": {
+                                "type": "boolean"
+                              },
+                              "offersPickup": {
+                                "type": "boolean"
+                              },
+                              "isOpen": {
+                                "type": "boolean"
                               }
                             }
                           }
@@ -1453,7 +2194,7 @@
           "Customer: orders"
         ],
         "summary": "Place an order",
-        "description": "Prices and fees are calculated by the API. `deliveryDate` defaults to today.",
+        "description": "Prices and fees are calculated by the API. `deliveryDate` defaults to today. The order starts as `pending_payment`; pay for it with `POST /v1/customer/orders/{id}/pay`. Kitchens only see it once it is paid (`placed`).",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -1586,9 +2327,13 @@
                             "id",
                             "businessName",
                             "contactPhone",
+                            "contactEmail",
                             "address",
                             "latitude",
-                            "longitude"
+                            "longitude",
+                            "offersDelivery",
+                            "offersPickup",
+                            "isOpen"
                           ],
                           "properties": {
                             "id": {
@@ -1598,6 +2343,16 @@
                               "type": "string"
                             },
                             "contactPhone": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "contactEmail": {
                               "anyOf": [
                                 {
                                   "type": "string"
@@ -1636,6 +2391,15 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "offersDelivery": {
+                              "type": "boolean"
+                            },
+                            "offersPickup": {
+                              "type": "boolean"
+                            },
+                            "isOpen": {
+                              "type": "boolean"
                             }
                           }
                         }
@@ -1685,6 +2449,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`PAYMENTS_UNAVAILABLE`: no payment gateway is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1695,6 +2469,7 @@
           "Customer: orders"
         ],
         "summary": "Get one of my orders with its status history",
+        "description": "Includes the kitchen's contact details, payments with their refunds, and whether the customer can cancel it now (`cancellation`).",
         "parameters": [
           {
             "name": "id",
@@ -1722,7 +2497,9 @@
                         "mealSlot",
                         "address",
                         "partner",
-                        "statusHistory"
+                        "statusHistory",
+                        "payments",
+                        "cancellation"
                       ],
                       "properties": {
                         "items": {
@@ -1757,9 +2534,13 @@
                             "id",
                             "businessName",
                             "contactPhone",
+                            "contactEmail",
                             "address",
                             "latitude",
-                            "longitude"
+                            "longitude",
+                            "offersDelivery",
+                            "offersPickup",
+                            "isOpen"
                           ],
                           "properties": {
                             "id": {
@@ -1769,6 +2550,16 @@
                               "type": "string"
                             },
                             "contactPhone": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "contactEmail": {
                               "anyOf": [
                                 {
                                   "type": "string"
@@ -1807,6 +2598,15 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "offersDelivery": {
+                              "type": "boolean"
+                            },
+                            "offersPickup": {
+                              "type": "boolean"
+                            },
+                            "isOpen": {
+                              "type": "boolean"
                             }
                           }
                         },
@@ -1814,6 +2614,127 @@
                           "type": "array",
                           "items": {
                             "$ref": "#/components/schemas/OrderStatusHistory"
+                          }
+                        },
+                        "payments": {
+                          "type": "array",
+                          "items": {
+                            "allOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "provider",
+                                  "providerRef",
+                                  "status",
+                                  "amountPaise",
+                                  "createdAt",
+                                  "updatedAt"
+                                ],
+                                "properties": {
+                                  "provider": {
+                                    "type": "string"
+                                  },
+                                  "providerRef": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "status": {
+                                    "$ref": "#/components/schemas/PaymentStatus"
+                                  },
+                                  "amountPaise": {
+                                    "type": "integer",
+                                    "description": "Amount in paise (100 = ₹1)"
+                                  },
+                                  "createdAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "updatedAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "refunds"
+                                ],
+                                "properties": {
+                                  "refunds": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "required": [
+                                        "amountPaise",
+                                        "status",
+                                        "createdAt"
+                                      ],
+                                      "properties": {
+                                        "amountPaise": {
+                                          "type": "integer",
+                                          "description": "Amount in paise (100 = ₹1)"
+                                        },
+                                        "status": {
+                                          "$ref": "#/components/schemas/RefundStatus"
+                                        },
+                                        "createdAt": {
+                                          "type": "string",
+                                          "format": "date-time"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "cancellation": {
+                          "type": "object",
+                          "required": [
+                            "allowed",
+                            "until",
+                            "refundPaise",
+                            "reason"
+                          ],
+                          "properties": {
+                            "allowed": {
+                              "type": "boolean"
+                            },
+                            "until": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "description": "Until when an accepted order can still be cancelled"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "refundPaise": {
+                              "type": "integer",
+                              "description": "Amount in paise (100 = ₹1)"
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "description": "Why it can't be cancelled, to show as-is"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
                           }
                         }
                       }
@@ -1845,6 +2766,540 @@
           },
           "404": {
             "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customer/orders/{id}/pay": {
+      "post": {
+        "tags": [
+          "Customer: orders"
+        ],
+        "summary": "Start paying for an order",
+        "description": "Open `checkoutPath` (after the API base URL, e.g. `http://localhost:4000/v1`) in an in-app browser. When the customer is done, the page goes to `returnUrl` with `status` (`success`, `failed` or `cancelled`) and `orderId` added. That is only a hint: read the result from `GET /v1/customer/orders/{id}/payment`. The link works for 30 minutes; call again to retry. Unpaid orders are cancelled 30 minutes after they are placed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "returnUrl": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "returnUrl"
+                ]
+              },
+              "example": {
+                "returnUrl": "mealmate://payment-result"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "paymentId",
+                    "provider",
+                    "checkoutPath"
+                  ],
+                  "properties": {
+                    "paymentId": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "razorpay",
+                        "demo_gateway"
+                      ]
+                    },
+                    "checkoutPath": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`, `INVALID_RETURN_URL`: only `mealmate://` links (and `exp://` outside production)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ALREADY_PAID`, `ORDER_NOT_PAYABLE`, `ORDER_EXPIRED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`PAYMENT_GATEWAY_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`PAYMENTS_UNAVAILABLE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customer/orders/{id}/payment": {
+      "get": {
+        "tags": [
+          "Customer: orders"
+        ],
+        "summary": "Check an order's payment",
+        "description": "The source of truth after the payment page closes. If the result hasn't arrived yet, the API asks the gateway first.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "orderStatus",
+                    "paymentStatus",
+                    "totalPaise"
+                  ],
+                  "properties": {
+                    "orderStatus": {
+                      "$ref": "#/components/schemas/OrderStatus"
+                    },
+                    "paymentStatus": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/PaymentStatus"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "totalPaise": {
+                      "type": "integer",
+                      "description": "Amount in paise (100 = ₹1)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customer/orders/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Customer: orders"
+        ],
+        "summary": "Cancel an order",
+        "description": "Unpaid orders, orders the kitchen hasn't accepted yet, and accepted orders until the cancellation window before the slot's cut-off closes. Paid orders are refunded in full straight away: `refund.status` is `processed` once the gateway took it, or `approved` if an admin still has to send it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "example": {
+                "reason": "Ordered by mistake"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "refund"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "refund": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "amountPaise",
+                            "status"
+                          ],
+                          "properties": {
+                            "amountPaise": {
+                              "type": "integer",
+                              "description": "Amount in paise (100 = ₹1)"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "processed",
+                                "approved"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ORDER_NOT_CANCELLABLE` (the message says why), `ORDER_CHANGED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payments/checkout/{token}": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Payment page",
+        "description": "The page `checkoutPath` points to, for the in-app browser. Shows Razorpay Checkout, or outside production without Razorpay keys a test page that takes no money. Sends the customer to the return link when the order is already paid or can't be paid.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML page",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "303": {
+            "description": "Back to the app's return link"
+          },
+          "401": {
+            "description": "The link has expired (HTML page)",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "404": {
+            "description": "Payment not found (HTML page)",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    },
+    "/v1/payments/callback/{token}": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Payment result from the payment page",
+        "description": "Razorpay posts `razorpay_payment_id`, `razorpay_order_id` and `razorpay_signature` (or `error[...]` fields) here; the signature is checked before the order is placed. Then the customer goes back to the app.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "303": {
+            "description": "Back to the app's return link, with `status` and `orderId`"
+          },
+          "401": {
+            "description": "The link has expired (HTML page)",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "razorpay_payment_id",
+                  "razorpay_order_id",
+                  "razorpay_signature"
+                ],
+                "properties": {
+                  "razorpay_payment_id": {
+                    "type": "string"
+                  },
+                  "razorpay_order_id": {
+                    "type": "string"
+                  },
+                  "razorpay_signature": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payments/webhooks/razorpay": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Razorpay webhook",
+        "description": "Set this URL in Razorpay → Webhooks with the events `payment.captured`, `payment.failed` and `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`. Signed with `X-Razorpay-Signature`; repeated events are ignored.",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_SIGNATURE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`WEBHOOK_FAILED`: Razorpay retries",
             "content": {
               "application/json": {
                 "schema": {
@@ -3149,6 +4604,7 @@
           "Partner: orders"
         ],
         "summary": "List my kitchen's orders, newest first",
+        "description": "Only orders that were paid for. `cancellation` says who cancelled a cancelled order and why; it is null otherwise.",
         "parameters": [
           {
             "name": "status",
@@ -3230,7 +4686,8 @@
                               "items",
                               "mealSlot",
                               "address",
-                              "allowedTransitions"
+                              "allowedTransitions",
+                              "cancellation"
                             ],
                             "properties": {
                               "items": {
@@ -3361,6 +4818,37 @@
                                 "items": {
                                   "$ref": "#/components/schemas/OrderStatus"
                                 }
+                              },
+                              "cancellation": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "note",
+                                      "createdAt"
+                                    ],
+                                    "properties": {
+                                      "note": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "description": "Who cancelled it and why"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "createdAt": {
+                                        "type": "string",
+                                        "format": "date-time"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             }
                           }
@@ -3634,6 +5122,16 @@
           },
           "404": {
             "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ORDER_CANCELLED`: the order was cancelled (maybe just now); `ORDER_CHANGED`: it changed meanwhile",
             "content": {
               "application/json": {
                 "schema": {
@@ -3925,7 +5423,103 @@
                           "items": {
                             "type": "array",
                             "items": {
-                              "$ref": "#/components/schemas/MenuItem"
+                              "allOf": [
+                                {
+                                  "type": "object",
+                                  "required": [
+                                    "id",
+                                    "menuId",
+                                    "name",
+                                    "description",
+                                    "pricePaise",
+                                    "isVeg",
+                                    "allergens",
+                                    "dailyCapacity",
+                                    "isAvailable",
+                                    "createdAt",
+                                    "updatedAt"
+                                  ],
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "menuId": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "description": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "pricePaise": {
+                                      "type": "integer",
+                                      "description": "Amount in paise (100 = ₹1)"
+                                    },
+                                    "isVeg": {
+                                      "type": "boolean"
+                                    },
+                                    "allergens": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "dailyCapacity": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "isAvailable": {
+                                      "type": "boolean"
+                                    },
+                                    "createdAt": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    "updatedAt": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "required": [
+                                    "imageUrl"
+                                  ],
+                                  "properties": {
+                                    "imageUrl": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "format": "uri",
+                                          "description": "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                }
+                              ]
                             }
                           }
                         }
@@ -4029,7 +5623,103 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MenuItem"
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "menuId",
+                        "name",
+                        "description",
+                        "pricePaise",
+                        "isVeg",
+                        "allergens",
+                        "dailyCapacity",
+                        "isAvailable",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "menuId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "pricePaise": {
+                          "type": "integer",
+                          "description": "Amount in paise (100 = ₹1)"
+                        },
+                        "isVeg": {
+                          "type": "boolean"
+                        },
+                        "allergens": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "dailyCapacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isAvailable": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "imageUrl"
+                      ],
+                      "properties": {
+                        "imageUrl": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uri",
+                              "description": "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -4155,7 +5845,103 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MenuItem"
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "menuId",
+                        "name",
+                        "description",
+                        "pricePaise",
+                        "isVeg",
+                        "allergens",
+                        "dailyCapacity",
+                        "isAvailable",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "menuId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "pricePaise": {
+                          "type": "integer",
+                          "description": "Amount in paise (100 = ₹1)"
+                        },
+                        "isVeg": {
+                          "type": "boolean"
+                        },
+                        "allergens": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "dailyCapacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isAvailable": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "imageUrl"
+                      ],
+                      "properties": {
+                        "imageUrl": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uri",
+                              "description": "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -4273,6 +6059,366 @@
         }
       }
     },
+    "/v1/partner/menu/items/{id}/photo": {
+      "put": {
+        "tags": [
+          "Partner: menu"
+        ],
+        "summary": "Upload or replace a dish photo",
+        "description": "JPG or PNG, up to 5 MB; the apps send a 1200 px JPEG. The photo's metadata (EXIF place and time, text) is removed before it is stored, since customers see it before they learn where the kitchen is.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "menuId",
+                        "name",
+                        "description",
+                        "pricePaise",
+                        "isVeg",
+                        "allergens",
+                        "dailyCapacity",
+                        "isAvailable",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "menuId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "pricePaise": {
+                          "type": "integer",
+                          "description": "Amount in paise (100 = ₹1)"
+                        },
+                        "isVeg": {
+                          "type": "boolean"
+                        },
+                        "allergens": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "dailyCapacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isAvailable": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "imageUrl"
+                      ],
+                      "properties": {
+                        "imageUrl": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uri",
+                              "description": "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_PHOTO`: not a JPG or PNG, too big, or unreadable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`, `NO_PARTNER_PROFILE`, `ACCOUNT_SUSPENDED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`PHOTO_CHANGED`: another upload or removal finished first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "photo"
+                ],
+                "properties": {
+                  "photo": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Partner: menu"
+        ],
+        "summary": "Remove a dish photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "menuId",
+                        "name",
+                        "description",
+                        "pricePaise",
+                        "isVeg",
+                        "allergens",
+                        "dailyCapacity",
+                        "isAvailable",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "menuId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "pricePaise": {
+                          "type": "integer",
+                          "description": "Amount in paise (100 = ₹1)"
+                        },
+                        "isVeg": {
+                          "type": "boolean"
+                        },
+                        "allergens": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "dailyCapacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isAvailable": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "imageUrl"
+                      ],
+                      "properties": {
+                        "imageUrl": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uri",
+                              "description": "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`, `NO_PARTNER_PROFILE`, `ACCOUNT_SUSPENDED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`PHOTO_CHANGED`: another upload finished first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/dashboard": {
       "get": {
         "tags": [
@@ -4295,6 +6441,7 @@
                     "customers",
                     "menusPendingReview",
                     "refundRequested",
+                    "refundApproved",
                     "unassignedDeliveries",
                     "ordersBySlot",
                     "charts"
@@ -4320,6 +6467,10 @@
                     },
                     "refundRequested": {
                       "type": "integer"
+                    },
+                    "refundApproved": {
+                      "type": "integer",
+                      "description": "Approved refunds the gateway hasn't taken yet"
                     },
                     "unassignedDeliveries": {
                       "type": "integer"
@@ -4961,7 +7112,103 @@
                                   "items": {
                                     "type": "array",
                                     "items": {
-                                      "$ref": "#/components/schemas/MenuItem"
+                                      "allOf": [
+                                        {
+                                          "type": "object",
+                                          "required": [
+                                            "id",
+                                            "menuId",
+                                            "name",
+                                            "description",
+                                            "pricePaise",
+                                            "isVeg",
+                                            "allergens",
+                                            "dailyCapacity",
+                                            "isAvailable",
+                                            "createdAt",
+                                            "updatedAt"
+                                          ],
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "menuId": {
+                                              "type": "string"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            },
+                                            "description": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "pricePaise": {
+                                              "type": "integer",
+                                              "description": "Amount in paise (100 = ₹1)"
+                                            },
+                                            "isVeg": {
+                                              "type": "boolean"
+                                            },
+                                            "allergens": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "dailyCapacity": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "isAvailable": {
+                                              "type": "boolean"
+                                            },
+                                            "createdAt": {
+                                              "type": "string",
+                                              "format": "date-time"
+                                            },
+                                            "updatedAt": {
+                                              "type": "string",
+                                              "format": "date-time"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "object",
+                                          "required": [
+                                            "imageUrl"
+                                          ],
+                                          "properties": {
+                                            "imageUrl": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "format": "uri",
+                                                  "description": "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good."
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      ]
                                     }
                                   }
                                 }
@@ -5596,6 +7843,89 @@
         }
       }
     },
+    "/v1/admin/customers/{id}/password-reset-code": {
+      "post": {
+        "tags": [
+          "Admin: customers"
+        ],
+        "summary": "Create a password reset code for a customer",
+        "description": "Shown once. Call the registered number and confirm it is the customer before reading it out.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "expiresInMinutes"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "expiresInMinutes": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_STATE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`, `NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/support": {
       "get": {
         "tags": [
@@ -6031,7 +8361,103 @@
                                   "items": {
                                     "type": "array",
                                     "items": {
-                                      "$ref": "#/components/schemas/MenuItem"
+                                      "allOf": [
+                                        {
+                                          "type": "object",
+                                          "required": [
+                                            "id",
+                                            "menuId",
+                                            "name",
+                                            "description",
+                                            "pricePaise",
+                                            "isVeg",
+                                            "allergens",
+                                            "dailyCapacity",
+                                            "isAvailable",
+                                            "createdAt",
+                                            "updatedAt"
+                                          ],
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "menuId": {
+                                              "type": "string"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            },
+                                            "description": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "pricePaise": {
+                                              "type": "integer",
+                                              "description": "Amount in paise (100 = ₹1)"
+                                            },
+                                            "isVeg": {
+                                              "type": "boolean"
+                                            },
+                                            "allergens": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "dailyCapacity": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "isAvailable": {
+                                              "type": "boolean"
+                                            },
+                                            "createdAt": {
+                                              "type": "string",
+                                              "format": "date-time"
+                                            },
+                                            "updatedAt": {
+                                              "type": "string",
+                                              "format": "date-time"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "object",
+                                          "required": [
+                                            "imageUrl"
+                                          ],
+                                          "properties": {
+                                            "imageUrl": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "format": "uri",
+                                                  "description": "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good."
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      ]
                                     }
                                   }
                                 }
@@ -6107,6 +8533,202 @@
           },
           "403": {
             "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/menus/items/{itemId}/photo": {
+      "delete": {
+        "tags": [
+          "Admin: menus"
+        ],
+        "summary": "Take down a dish photo",
+        "description": "The kitchen gets a notification with the reason and can upload a new photo.",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "example": {
+                "reason": "Please show the dish itself."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "menuId",
+                        "name",
+                        "description",
+                        "pricePaise",
+                        "isVeg",
+                        "allergens",
+                        "dailyCapacity",
+                        "isAvailable",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "menuId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "pricePaise": {
+                          "type": "integer",
+                          "description": "Amount in paise (100 = ₹1)"
+                        },
+                        "isVeg": {
+                          "type": "boolean"
+                        },
+                        "allergens": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "dailyCapacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isAvailable": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "imageUrl"
+                      ],
+                      "properties": {
+                        "imageUrl": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uri",
+                              "description": "The dish photo (JPG or PNG), public. A new upload gets a new URL, so it can be cached for good."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`PHOTO_CHANGED`: the kitchen changed the photo meanwhile",
             "content": {
               "application/json": {
                 "schema": {
@@ -6636,48 +9258,99 @@
                         "payments": {
                           "type": "array",
                           "items": {
-                            "type": "object",
-                            "required": [
-                              "id",
-                              "status",
-                              "amountPaise",
-                              "currency",
-                              "provider",
-                              "providerRef",
-                              "createdAt"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": "string"
-                              },
-                              "status": {
-                                "$ref": "#/components/schemas/PaymentStatus"
-                              },
-                              "amountPaise": {
-                                "type": "integer",
-                                "description": "Amount in paise (100 = ₹1)"
-                              },
-                              "currency": {
-                                "type": "string"
-                              },
-                              "provider": {
-                                "type": "string"
-                              },
-                              "providerRef": {
-                                "anyOf": [
-                                  {
+                            "allOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "status",
+                                  "amountPaise",
+                                  "currency",
+                                  "provider",
+                                  "providerRef",
+                                  "createdAt"
+                                ],
+                                "properties": {
+                                  "id": {
                                     "type": "string"
                                   },
-                                  {
-                                    "type": "null"
+                                  "status": {
+                                    "$ref": "#/components/schemas/PaymentStatus"
+                                  },
+                                  "amountPaise": {
+                                    "type": "integer",
+                                    "description": "Amount in paise (100 = ₹1)"
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  },
+                                  "provider": {
+                                    "type": "string"
+                                  },
+                                  "providerRef": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "createdAt": {
+                                    "type": "string",
+                                    "format": "date-time"
                                   }
-                                ]
+                                }
                               },
-                              "createdAt": {
-                                "type": "string",
-                                "format": "date-time"
+                              {
+                                "type": "object",
+                                "required": [
+                                  "refunds"
+                                ],
+                                "properties": {
+                                  "refunds": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "required": [
+                                        "id",
+                                        "status",
+                                        "amountPaise",
+                                        "decisionNote",
+                                        "createdAt"
+                                      ],
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "status": {
+                                          "$ref": "#/components/schemas/RefundStatus"
+                                        },
+                                        "amountPaise": {
+                                          "type": "integer",
+                                          "description": "Amount in paise (100 = ₹1)"
+                                        },
+                                        "decisionNote": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "createdAt": {
+                                          "type": "string",
+                                          "format": "date-time"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
                               }
-                            }
+                            ]
                           }
                         },
                         "deliveryTask": {
@@ -6742,7 +9415,7 @@
           "Admin: orders"
         ],
         "summary": "Change an order's status",
-        "description": "`allowedTransitions` on the order lists the statuses you can send.",
+        "description": "`allowedTransitions` on the order lists the statuses you can send. The customer sees `note` on a cancelled order. Cancelling a paid order refunds it in full: `refund.status` is `processed` once the gateway took it, or `approved` if it still has to be sent from the Refunds page.",
         "parameters": [
           {
             "name": "id",
@@ -6804,7 +9477,8 @@
                     {
                       "type": "object",
                       "required": [
-                        "allowedTransitions"
+                        "allowedTransitions",
+                        "refund"
                       ],
                       "properties": {
                         "allowedTransitions": {
@@ -6812,6 +9486,33 @@
                           "items": {
                             "$ref": "#/components/schemas/OrderStatus"
                           }
+                        },
+                        "refund": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "required": [
+                                "amountPaise",
+                                "status"
+                              ],
+                              "properties": {
+                                "amountPaise": {
+                                  "type": "integer",
+                                  "description": "Amount in paise (100 = ₹1)"
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "processed",
+                                    "approved"
+                                  ]
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     }
@@ -6852,6 +9553,16 @@
           },
           "404": {
             "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ORDER_CHANGED`: the order changed meanwhile",
             "content": {
               "application/json": {
                 "schema": {
@@ -7976,7 +10687,7 @@
           "Admin: payments"
         ],
         "summary": "Approve, reject or complete a refund",
-        "description": "`decisionNote` is required when rejecting. This records the decision; it does not move money.",
+        "description": "`decisionNote` is required when rejecting. Approving also sends the money back through the payment gateway when it can; the refund comes back `processed` then, or stays `approved` to send again later. `processed` records a refund made by hand.",
         "parameters": [
           {
             "name": "id",
@@ -8029,7 +10740,7 @@
             }
           },
           "400": {
-            "description": "`VALIDATION_ERROR`, `INVALID_STATE`",
+            "description": "`VALIDATION_ERROR`, `INVALID_STATE`; `REFUND_TOO_LARGE`: it would refund more than the customer paid",
             "content": {
               "application/json": {
                 "schema": {
@@ -8060,6 +10771,96 @@
           },
           "404": {
             "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`REFUND_CHANGED`: someone else decided it meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/refunds/{id}/send": {
+      "post": {
+        "tags": [
+          "Admin: payments"
+        ],
+        "summary": "Send an approved refund through the payment gateway again",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_STATE`: only approved refunds can be sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`, `NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`REFUND_NOT_SENT`: the gateway didn't take it; it stays approved",
             "content": {
               "application/json": {
                 "schema": {
@@ -9377,6 +12178,7 @@
           "allergens",
           "dailyCapacity",
           "isAvailable",
+          "imageKey",
           "createdAt",
           "updatedAt"
         ],
@@ -9429,6 +12231,16 @@
           },
           "isAvailable": {
             "type": "boolean"
+          },
+          "imageKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -9733,6 +12545,7 @@
           "orderId",
           "provider",
           "providerRef",
+          "providerOrderId",
           "amountPaise",
           "currency",
           "status",
@@ -9758,6 +12571,16 @@
             "type": "string"
           },
           "providerRef": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerOrderId": {
             "anyOf": [
               {
                 "type": "string"
@@ -10138,6 +12961,20 @@
           "approved",
           "rejected",
           "processed"
+        ]
+      },
+      "OtpPurpose": {
+        "type": "string",
+        "enum": [
+          "signup",
+          "password_reset"
+        ]
+      },
+      "PushApp": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "partner"
         ]
       }
     }

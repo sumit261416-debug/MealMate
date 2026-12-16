@@ -17,6 +17,10 @@ The API and admin panel run on Neon Functions (see "Online" in the README). Use 
 | `CORS_ORIGINS` | Exact web origins only |
 | `ADMIN_BOOTSTRAP_*` | Seed/bootstrap only; change after first login |
 | `PRIVATE_STORAGE_DIR` | Outside public web root |
+| `PUBLIC_STORAGE_DIR` | Local only: dish photos when there is no `media` bucket (`AWS_ENDPOINT_URL_S3` unset) |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Live keys only in production; without them the API refuses new orders |
+| `RAZORPAY_WEBHOOK_SECRET` | Webhook `/v1/payments/webhooks/razorpay`: `payment.captured`, `payment.failed`, `order.paid` |
+| `EXPO_ACCESS_TOKEN` | Optional: only once "Enhanced security for push notifications" is on in the Expo dashboard |
 
 ## Release gates
 
@@ -25,6 +29,8 @@ The API and admin panel run on Neon Functions (see "Online" in the README). Use 
 - [ ] Dependency audit reviewed (`npm audit`)
 - [ ] DB backups configured and restore-tested
 - [ ] Rollback plan documented for migrations
+- [ ] `prisma migrate deploy` run right before `neon deploy`, never on its own (a migration can drop what the live API uses)
+- [ ] `media` bucket exists (public read) for dish photos
 - [ ] TLS enabled end-to-end
 - [ ] Rate limits active on login
 - [ ] Document signed URLs expire (5m) and are audited

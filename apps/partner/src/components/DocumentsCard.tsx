@@ -7,13 +7,12 @@ import { Card, colors, radius, useSheet } from '@mealmate/ui';
 
 import type { DocumentType, PartnerDocument } from '@/lib/api';
 import { useSession } from '@/lib/session';
+import { filePart, type PhoneFile } from '@/lib/upload';
 
 const LABEL: Record<DocumentType, string> = {
   fssai: 'FSSAI certificate',
   id_proof: 'Owner ID proof',
 };
-
-type PickedFile = { uri: string; name: string; type: string };
 
 /** Verification documents; removable until the kitchen is approved. */
 export function DocumentsCard({
@@ -29,11 +28,10 @@ export function DocumentsCard({
   const alert = useSheet();
   const [busy, setBusy] = useState<DocumentType>();
 
-  async function upload(docType: DocumentType, file: PickedFile) {
+  async function upload(docType: DocumentType, file: PhoneFile) {
     const form = new FormData();
     form.append('docType', docType);
-    // React Native's FormData sends a { uri, name, type } descriptor as a file part.
-    form.append('file', file as unknown as Blob);
+    form.append('file', filePart(file));
     setBusy(docType);
     try {
       await request('/documents', { method: 'POST', body: form });

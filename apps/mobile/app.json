@@ -51,7 +51,16 @@
           "locationAlwaysAndWhenInUsePermission": "MealMate uses your location to show home kitchens near you."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#0b5a39",
+          "defaultChannel": "orders"
+        }
+      ],
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true

@@ -1,46 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Linking,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Linking, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
-import { ActionList, colors, enter, FormScrollView, PRIVACY_URL, radius, shadow, Tap, useSheet } from '@mealmate/ui';
-import {
-  addressPoint,
-  CustomerAddress,
-  CustomerService,
-  devicePoint,
-  Me,
-  signOut,
-} from '@/lib/api';
+import { ActionList, colors, enter, Loading, PRIVACY_URL, radius, shadow, Tap, useSheet, usePushPermission } from '@mealmate/ui';
+import { AddAddressModal } from '@/components/AddAddressModal';
+import { addressPoint, CustomerAddress, CustomerService, Me, signOut } from '@/lib/api';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const alert = useSheet();
+  const notifications = usePushPermission();
   const [me, setMe] = useState<Me>();
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showAddAddress, setShowAddAddress] = useState(false);
-
-  // New address form
-  const [pgName, setPgName] = useState('');
-  const [roomFlat, setRoomFlat] = useState('');
-  const [line1, setLine1] = useState('');
-  const [landmark, setLandmark] = useState('');
-  const [instructions, setInstructions] = useState('');
-  const [saving, setSaving] = useState(false);
 
   async function loadProfile() {
     try {
@@ -81,45 +56,8 @@ export default function ProfileScreen() {
     );
   }
 
-  async function handleAddAddress() {
-    if (!line1.trim() || !pgName.trim()) {
-      alert('Required Fields', 'Please enter your PG / Hostel Name and Area address.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      // The address is pinned where the customer is; kitchens are matched by distance from it.
-      const point = await devicePoint();
-      if (!point) {
-        alert('Location needed', 'Turn on location access so nearby kitchens can deliver to this address.');
-        return;
-      }
-      await CustomerService.createAddress({
-        label: 'PG',
-        pgName: pgName.trim(),
-        roomFlat: roomFlat.trim() || undefined,
-        line1: line1.trim(),
-        landmark: landmark.trim() || undefined,
-        instructions: instructions.trim() || undefined,
-        ...point,
-        isDefault: true,
-      });
-
-      setShowAddAddress(false);
-      setPgName('');
-      setRoomFlat('');
-      setLine1('');
-      setLandmark('');
-      setInstructions('');
-      alert('Address Saved', 'Your PG room address has been saved for all future tiffin deliveries.');
-      loadProfile();
-    } catch (err) {
-      alert('Error', err instanceof Error ? err.message : 'Failed to save address');
-    } finally {
-      setSaving(false);
-    }
-  }
+  // Show the account only once it has loaded, so empty placeholders don't flash and then jump.
+  if (loading) return <Loading />;
 
   return (
     <View style={styles.safe}>
@@ -190,6 +128,22 @@ export default function ProfileScreen() {
           entering={enter(addresses.length + 1)}
           style={styles.section}
           actions={[
+            ...(notifications.permission === 'unsupported'
+              ? []
+              : [
+                  {
+                    icon: 'notifications-outline' as const,
+                    title: 'Notifications',
+                    subtitle:
+                      notifications.permission === 'granted'
+                        ? 'On · order updates, refunds and support replies'
+                        : notifications.permission === 'denied'
+                          ? 'Off · tap to turn on in Settings'
+                          : 'Off · tap to get order updates',
+                    onPress: () =>
+                      notifications.permission === 'granted' ? Linking.openSettings() : notifications.enable(),
+                  },
+                ]),
             {
               icon: 'shield-checkmark-outline',
               title: 'Food Safety & FSSAI Standards',
@@ -240,76 +194,15 @@ export default function ProfileScreen() {
         <View style={{ height: 40 }} />
       </ScrollView>
 
-      {/* Modal Add Address */}
-      <Modal
+      <AddAddressModal
         visible={showAddAddress}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setShowAddAddress(false)}>
-        <KeyboardAvoidingView behavior="padding" style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Add PG / Hostel Address</Text>
-              <Pressable onPress={() => setShowAddAddress(false)}>
-                <Ionicons name="close" size={22} color={colors.text} />
-              </Pressable>
-            </View>
+        onClose={() => setShowAddAddress(false)}
+        onSaved={() => {
+          setShowAddAddress(false);
+          loadProfile();
+        }}
+      />
 
-            <FormScrollView style={{ maxHeight: 420 }}>
-              <Text style={styles.inputLabel}>PG or Hostel Name *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Royal PG for Boys / Stanza Living"
-                value={pgName}
-                onChangeText={setPgName}
-              />
-
-              <Text style={styles.inputLabel}>Room / Flat Number *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Room 204 (2nd Floor)"
-                value={roomFlat}
-                onChangeText={setRoomFlat}
-              />
-
-              <Text style={styles.inputLabel}>Street / Building Address *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Plot B-14, Block C, Near Fortis"
-                value={line1}
-                onChangeText={setLine1}
-              />
-
-              <Text style={styles.inputLabel}>Nearby Landmark</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Opposite Sector 62 Park"
-                value={landmark}
-                onChangeText={setLandmark}
-              />
-
-              <Text style={styles.inputLabel}>Instructions for Delivery Rider</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Call upon reaching gate / leave at guard desk"
-                value={instructions}
-                onChangeText={setInstructions}
-              />
-            </FormScrollView>
-
-            <Tap
-              style={[styles.saveButton, saving && { opacity: 0.7 }]}
-              onPress={handleAddAddress}
-              disabled={saving}>
-              {saving ? (
-                <ActivityIndicator color={colors.onDark} size="small" />
-              ) : (
-                <Text style={styles.saveButtonText}>Save PG Address</Text>
-              )}
-            </Tap>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
     </View>
   );
 }
@@ -425,20 +318,4 @@ const styles = StyleSheet.create({
     color: colors.brand,
   },
   section: { marginTop: 14 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(11, 30, 20, 0.45)', justifyContent: 'flex-end' },
-  modalBox: { backgroundColor: colors.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '85%' },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-    marginBottom: 12,
-  },
-  modalTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
-  inputLabel: { fontSize: 13, fontWeight: '700', color: colors.muted, marginTop: 12, marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 13, fontSize: 16, color: colors.text, backgroundColor: colors.bg },
-  saveButton: { backgroundColor: colors.brand, borderRadius: radius.md, minHeight: 50, justifyContent: 'center', alignItems: 'center', marginTop: 18 },
-  saveButtonText: { color: colors.onDark, fontSize: 16, fontWeight: '700' },
 });

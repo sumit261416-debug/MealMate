@@ -66,6 +66,8 @@ export type Order = {
     longitude: number | null;
   } | null;
   allowedTransitions: OrderStatus[];
+  /** Who cancelled a cancelled order and why (null otherwise). */
+  cancellation?: { note: string | null; createdAt: string } | null;
 };
 
 export type OrderPage = { total: number; items: Order[] };
@@ -103,6 +105,8 @@ export type MenuItem = {
   allergens: string | null;
   dailyCapacity: number | null;
   isAvailable: boolean;
+  /** The dish photo customers see, or null. */
+  imageUrl: string | null;
 };
 
 export type Menu = { id: string; title: string; isPublished: boolean; items: MenuItem[] };

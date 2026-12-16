@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { Chip, colors, layout, Loading, Notice } from '@mealmate/ui';
+import { Chip, colors, layout, Loading, Notice, usePushReceived } from '@mealmate/ui';
 
 import { OrderCard, STATUS_LABEL } from '@/components/OrderCard';
 import type { OrderPage, OrderStatus } from '@/lib/api';
@@ -21,6 +21,10 @@ const FILTERS: (OrderStatus | undefined)[] = [
 export default function OrdersScreen() {
   const [status, setStatus] = useState<OrderStatus>();
   const orders = useResource<OrderPage>(`/orders?pageSize=50${status ? `&status=${status}` : ''}`, LIVE_POLL_MS);
+  // A new or cancelled order shows up straight away instead of at the next refresh.
+  usePushReceived((data) => {
+    if (data.type === 'order') void orders.reload();
+  });
 
   return (
     <View style={styles.screen}>

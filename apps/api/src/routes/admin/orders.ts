@@ -1,12 +1,15 @@
 import { OrderStatus } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
+import type { AppConfig } from "../../config.js";
 import { writeAuditLog } from "../../lib/audit.js";
 import { sendError, AppError } from "../../lib/errors.js";
 import {
   allowedAdminTransitions,
   canAdminTransition,
 } from "../../lib/order-transitions.js";
+import { notifyKitchenCancelled, notifyNewOrder, notifyOrderStatus } from "../../lib/notifications.js";
+import { KITCHEN_HIDDEN_STATUSES, issueRefunds, openCancellationRefunds } from "../../lib/payments.js";
 import { prisma } from "../../lib/prisma.js";
 
 export const listSchema = z.object({
@@ -21,7 +24,7 @@ export const statusSchema = z.object({
   note: z.string().max(500).optional(),
 });
 
-export function createOrdersRouter(): Router {
+export function createOrdersRouter(config: AppConfig): Router {
   const router = Router();
 
   router.get("/", async (req, res) => {
@@ -103,6 +106,10 @@ export function createOrdersRouter(): Router {
               provider: true,
               providerRef: true,
               createdAt: true,
+              refunds: {
+                select: { id: true, status: true, amountPaise: true, decisionNote: true, createdAt: true },
+                orderBy: { createdAt: "asc" },
+              },
             },
           },
           deliveryTask: true,
@@ -123,9 +130,7 @@ export function createOrdersRouter(): Router {
   router.patch("/:id/status", async (req, res) => {
     try {
       const body = statusSchema.parse(req.body);
-      const existing = await prisma.order.findUnique({
-        where: { id: req.params.id },
-      });
+      const existing = await prisma.order.findUnique({ where: { id: req.params.id } });
       if (!existing) {
         throw new AppError(404, "Order not found", "NOT_FOUND");
       }
@@ -137,21 +142,35 @@ export function createOrdersRouter(): Router {
         );
       }
 
-      const updated = await prisma.$transaction(async (tx) => {
-        const order = await tx.order.update({
-          where: { id: existing.id },
+      const cancelling = body.status === "cancelled";
+      // The customer sees the note on a cancelled order.
+      const note = body.note?.trim() || (cancelling ? "Cancelled by MealMate support" : "admin override");
+      const { updated, refund } = await prisma.$transaction(async (tx) => {
+        const moved = await tx.order.updateMany({
+          where: { id: existing.id, status: existing.status },
           data: { status: body.status },
         });
+        if (moved.count === 0) {
+          throw new AppError(409, "This order just changed. Reload it and try again.", "ORDER_CHANGED");
+        }
         await tx.orderStatusHistory.create({
           data: {
-            orderId: order.id,
+            orderId: existing.id,
             fromStatus: existing.status,
             toStatus: body.status,
-            note: body.note?.trim() || "admin override",
+            note,
             actorId: req.authUser!.id,
           },
         });
-        return order;
+        // Cancelling a paid order gives the customer their money back.
+        const refund = cancelling
+          ? await openCancellationRefunds(tx, existing.id, note, {
+              note: "Approved automatically: order cancelled by an admin",
+              decidedById: req.authUser!.id,
+            })
+          : { refundIds: [], amountPaise: 0 };
+        const updated = await tx.order.findUniqueOrThrow({ where: { id: existing.id } });
+        return { updated, refund };
       });
 
       await writeAuditLog({
@@ -159,13 +178,24 @@ export function createOrdersRouter(): Router {
         action: "order.status_override",
         entityType: "order",
         entityId: updated.id,
-        metadata: { from: existing.status, to: body.status },
+        metadata: { from: existing.status, to: body.status, ...(refund.refundIds.length ? { refundPaise: refund.amountPaise } : {}) },
         ip: req.ip,
       });
+
+      // Sent through the gateway now; a refund it doesn't take stays approved on the Refunds page.
+      const refundStatus = refund.refundIds.length
+        ? await issueRefunds(config, refund.refundIds, "admin_cancellation")
+        : null;
+
+      void notifyOrderStatus(updated.id, cancelling ? { note, refundPaise: refund.amountPaise } : {});
+      if (body.status === "placed") void notifyNewOrder(updated.id);
+      // The kitchen only hears about orders it had: paid ones.
+      if (cancelling && !KITCHEN_HIDDEN_STATUSES.includes(existing.status)) void notifyKitchenCancelled(updated.id, note);
 
       res.json({
         ...updated,
         allowedTransitions: allowedAdminTransitions(updated.status),
+        refund: refundStatus ? { amountPaise: refund.amountPaise, status: refundStatus } : null,
       });
     } catch (error) {
       sendError(res, error);

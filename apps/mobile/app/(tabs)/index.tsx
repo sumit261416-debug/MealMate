@@ -8,9 +8,17 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeIn, FadeInDown, SlideInDown, SlideOutDown, ZoomIn } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  SlideInDown,
+  SlideOutDown,
+  useAnimatedStyle,
+  withTiming,
+} from 'react-native-reanimated';
 import { colors, enter, radius, shadow, Tap } from '@mealmate/ui';
 import {
   addressPoint,
@@ -18,25 +26,37 @@ import {
   CustomerAddress,
   CustomerService,
   devicePoint,
+  formatDistance,
   getCart,
   getCartCount,
   getCartTotalPaise,
   Kitchen,
   MealSlot,
   MenuItem,
+  placeName,
   removeFromCart,
   subscribeCart,
 } from '@/lib/api';
+import { AddAddressModal } from '@/components/AddAddressModal';
+import { CURRENT_LOCATION, LocationPicker } from '@/components/LocationPicker';
 
 export default function HomeScreen() {
   const router = useRouter();
   const [kitchens, setKitchens] = useState<Kitchen[]>([]);
   const [radiusMeters, setRadiusMeters] = useState<number>();
   const [deliverTo, setDeliverTo] = useState<CustomerAddress>();
+  // Where kitchens are listed around: an address id or CURRENT_LOCATION. Unset: the default address.
+  const [around, setAround] = useState<string>();
+  const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
+  const [hereName, setHereName] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [addingAddress, setAddingAddress] = useState(false);
   const [mealSlots, setMealSlots] = useState<MealSlot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<string>('lunch');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // Loading kitchens for a newly picked place: the old list stays, dimmed, so nothing blinks or jumps.
+  const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [cartCount, setCartCount] = useState(getCartCount());
   const [cartTotal, setCartTotal] = useState(getCartTotalPaise());
@@ -49,18 +69,24 @@ export default function HomeScreen() {
     return unsubscribe;
   }, []);
 
-  async function loadData() {
+  async function loadData(choice = around) {
     setError(null);
     try {
-      const [slotsData, addresses] = await Promise.all([
+      const [slotsData, saved] = await Promise.all([
         CustomerService.getMealSlots().catch(() => []),
         CustomerService.getAddresses().catch(() => []),
       ]);
       setMealSlots(slotsData);
 
-      // Kitchens are listed around the address orders go to, else around the device.
-      const address = addresses.find((a) => a.isDefault) ?? addresses[0];
-      setDeliverTo(addressPoint(address) ? address : undefined);
+      // Kitchens are matched by distance, so only addresses with a map pin can be picked.
+      const pinned = saved.filter((a) => addressPoint(a));
+      setAddresses(pinned);
+      // Around the picked place; by default the address orders go to, else the phone's location.
+      const address =
+        choice === CURRENT_LOCATION
+          ? undefined
+          : (pinned.find((a) => a.id === choice) ?? pinned.find((a) => a.isDefault) ?? pinned[0]);
+      setDeliverTo(address);
       const point = addressPoint(address) ?? (await devicePoint());
       if (!point) {
         setError({
@@ -69,7 +95,11 @@ export default function HomeScreen() {
         });
         return;
       }
-      const search = await CustomerService.getKitchens(point);
+      const [search, name] = await Promise.all([
+        CustomerService.getKitchens(point),
+        address ? null : placeName(point),
+      ]);
+      setHereName(name);
       setKitchens(search.kitchens);
       setRadiusMeters(search.radiusMeters);
     } catch (err) {
@@ -80,6 +110,7 @@ export default function HomeScreen() {
     } finally {
       setLoading(false);
       setRefreshing(false);
+      setSwitching(false);
     }
   }
 
@@ -92,6 +123,15 @@ export default function HomeScreen() {
     loadData();
   }
 
+  function choosePlace(choice: string) {
+    setAround(choice);
+    setSwitching(true);
+    loadData(choice);
+  }
+
+  const radiusLabel = formatDistance(radiusMeters ?? 1000);
+  const dimStyle = useAnimatedStyle(() => ({ opacity: withTiming(switching ? 0.45 : 1, { duration: 200 }) }));
+
   function getItemCartQuantity(itemId: string) {
     const item = getCart().find((c) => c.item.id === itemId);
     return item ? item.quantity : 0;
@@ -101,18 +141,27 @@ export default function HomeScreen() {
     <View style={styles.safe}>
       {/* Header Locality & Quick User Bar */}
       <Animated.View entering={enter(0)} style={styles.headerBar}>
-        <View style={styles.locationContainer}>
+        <Tap
+          style={styles.locationContainer}
+          onPress={() => setPickerOpen(true)}
+          accessibilityRole="button"
+          accessibilityHint="Choose where to look for kitchens">
           <View style={styles.locationPinRow}>
-            <Ionicons name="location-sharp" size={16} color={colors.accentBright} />
-            <Text style={styles.locationTitle}>
+            <Ionicons name={deliverTo ? 'location-sharp' : 'navigate'} size={16} color={colors.accentBright} />
+            <Text style={styles.locationTitle} numberOfLines={1}>
               {deliverTo ? deliverTo.pgName || deliverTo.line1 : 'Your current location'}
             </Text>
             <Ionicons name="chevron-down" size={14} color={colors.onDarkMuted} />
           </View>
-          <Text style={styles.locationSub}>
-            Kitchens within {radiusMeters ?? 1000} m{deliverTo ? ` of ${deliverTo.line1}` : ''}
-          </Text>
-        </View>
+          <View style={styles.locationSubRow}>
+            {switching && <ActivityIndicator size="small" color={colors.onDarkMuted} />}
+            <Text style={styles.locationSub} numberOfLines={1}>
+              {switching
+                ? 'Finding kitchens near this place…'
+                : `Kitchens within ${radiusLabel} of ${deliverTo ? deliverTo.line1 : (hereName ?? 'you')}`}
+            </Text>
+          </View>
+        </Tap>
 
         <Tap style={styles.avatarButton} onPress={() => router.push('/(tabs)/profile')}>
           <Ionicons name="person-circle" size={34} color={colors.accentBright} />
@@ -157,13 +206,14 @@ export default function HomeScreen() {
           <Ionicons name="alert-circle-outline" size={44} color={colors.danger} />
           <Text style={styles.errorTitle}>{error.title}</Text>
           <Text style={styles.errorText}>{error.message}</Text>
-          <Tap style={styles.retryBtn} onPress={loadData}>
+          <Tap style={styles.retryBtn} onPress={() => loadData()}>
             <Text style={styles.retryBtnText}>Retry</Text>
           </Tap>
         </Animated.View>
       ) : (
-        <ScrollView
-          style={styles.scroll}
+        <Animated.ScrollView
+          style={[styles.scroll, dimStyle]}
+          pointerEvents={switching ? 'none' : 'auto'}
           contentContainerStyle={styles.scrollContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
           {/* Quality Guarantee Banner */}
@@ -187,7 +237,7 @@ export default function HomeScreen() {
               <Ionicons name="restaurant-outline" size={38} color={colors.muted} />
               <Text style={styles.emptyTitle}>No kitchens near you yet</Text>
               <Text style={styles.emptySub}>
-                We show home kitchens within {radiusMeters ?? 1000} m of your address.
+                We show home kitchens within {radiusLabel} of {deliverTo ? 'your address' : 'where you are'}.
               </Text>
             </Animated.View>
           ) : (
@@ -200,7 +250,7 @@ export default function HomeScreen() {
                       <Text style={styles.kitchenName}>{kitchen.businessName}</Text>
                     </View>
                     <Text style={styles.kitchenMeta}>
-                      📍 {kitchen.distanceMeters} m away •{' '}
+                      📍 {formatDistance(kitchen.distanceMeters)} away •{' '}
                       {[kitchen.offersDelivery && 'Delivery', kitchen.offersPickup && 'Pickup']
                         .filter(Boolean)
                         .join(' • ')}
@@ -210,15 +260,20 @@ export default function HomeScreen() {
 
                 {/* Kitchen Dishes */}
                 <View style={styles.dishesList}>
-                  {kitchen.menus.flatMap((menu) =>
-                    menu.items.map((item) => {
+                  {kitchen.menus
+                    .flatMap((menu) => menu.items)
+                    .map((item, index, dishes) => {
                       const qty = getItemCartQuantity(item.id);
                       return (
-                        <View key={item.id} style={styles.dishCard}>
+                        <View
+                          key={item.id}
+                          style={[styles.dishCard, index === dishes.length - 1 && styles.dishCardLast]}>
                           <View style={styles.dishInfo}>
                             <View style={styles.dishHeaderRow}>
-                              <View style={styles.vegIndicator}>
-                                <View style={styles.vegDot} />
+                              <View
+                                style={[styles.vegIndicator, !item.isVeg && styles.nonVegIndicator]}
+                                accessibilityLabel={item.isVeg ? 'Vegetarian' : 'Non-vegetarian'}>
+                                <View style={[styles.vegDot, !item.isVeg && styles.nonVegDot]} />
                               </View>
                               <Text style={styles.dishName}>{item.name}</Text>
                             </View>
@@ -240,24 +295,43 @@ export default function HomeScreen() {
                             ) : null}
                           </View>
 
-                          {/* Add / Quantity Stepper */}
-                          <View style={styles.dishAction}>
+                          {/* Photo (if the kitchen added one) above the Add / Quantity Stepper. The column has one
+                              width on every dish, so the buttons line up down the list. */}
+                          <View style={[styles.dishSide, !item.imageUrl && styles.dishSideNoPhoto]}>
+                            {item.imageUrl ? (
+                              <Image
+                                source={item.imageUrl}
+                                style={styles.dishPhoto}
+                                contentFit="cover"
+                                transition={200}
+                                recyclingKey={item.id}
+                                accessibilityLabel={`Photo of ${item.name}`}
+                              />
+                            ) : null}
                             {qty === 0 ? (
-                              <Tap style={styles.addButton} onPress={() => addToCart(item, kitchen)}>
+                              <Tap
+                                style={styles.addButton}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Add ${item.name} to cart`}
+                                onPress={() => addToCart(item, kitchen)}>
                                 <Text style={styles.addButtonText}>ADD +</Text>
                               </Tap>
                             ) : (
-                              <Animated.View entering={ZoomIn.springify()} style={styles.stepperBox}>
+                              <Animated.View entering={FadeIn.duration(160)} style={styles.stepperBox}>
                                 <Pressable
                                   style={styles.stepperBtn}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Remove one ${item.name}`}
                                   onPress={() => removeFromCart(item.id)}>
                                   <Text style={styles.stepperBtnText}>−</Text>
                                 </Pressable>
-                                <Animated.Text key={qty} entering={ZoomIn.duration(180)} style={styles.stepperCount}>
+                                <Animated.Text key={qty} entering={FadeIn.duration(140)} style={styles.stepperCount}>
                                   {qty}
                                 </Animated.Text>
                                 <Pressable
                                   style={styles.stepperBtn}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Add one more ${item.name}`}
                                   onPress={() => addToCart(item, kitchen)}>
                                   <Text style={styles.stepperBtnText}>+</Text>
                                 </Pressable>
@@ -266,26 +340,44 @@ export default function HomeScreen() {
                           </View>
                         </View>
                       );
-                    }),
-                  )}
+                    })}
                 </View>
               </Animated.View>
             ))
           )}
 
           <View style={{ height: cartCount > 0 ? 100 : 40 }} />
-        </ScrollView>
+        </Animated.ScrollView>
       )}
+
+      <LocationPicker
+        visible={pickerOpen}
+        addresses={addresses}
+        selected={deliverTo?.id ?? CURRENT_LOCATION}
+        radiusLabel={radiusLabel}
+        onChoose={choosePlace}
+        onAddAddress={() => setAddingAddress(true)}
+        onClose={() => setPickerOpen(false)}
+      />
+
+      <AddAddressModal
+        visible={addingAddress}
+        onClose={() => setAddingAddress(false)}
+        onSaved={(address) => {
+          setAddingAddress(false);
+          choosePlace(address.id);
+        }}
+      />
 
       {/* Floating Bottom Cart Bar */}
       {cartCount > 0 && (
         <Animated.View
-          entering={SlideInDown.springify()}
-          exiting={SlideOutDown}
+          entering={SlideInDown.duration(260).easing(Easing.out(Easing.cubic))}
+          exiting={SlideOutDown.duration(200)}
           style={styles.floatingCartWrap}>
           <Tap style={styles.floatingCart} onPress={() => router.push('/cart')}>
             <View>
-              <Animated.Text key={cartCount} entering={FadeInDown.duration(200)} style={styles.floatingCartItems}>
+              <Animated.Text key={cartCount} entering={FadeIn.duration(160)} style={styles.floatingCartItems}>
                 {cartCount} {cartCount === 1 ? 'Tiffin' : 'Tiffins'} • ₹{cartTotal / 100}
               </Animated.Text>
               <Text style={styles.floatingCartSub}>PG Room Delivery Included</Text>
@@ -300,6 +392,9 @@ export default function HomeScreen() {
     </View>
   );
 }
+
+// Width of the photo and the Add button beside each dish.
+const DISH_SIDE = 104;
 
 const styles = StyleSheet.create({
   safe: {
@@ -326,14 +421,23 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   locationTitle: {
+    flexShrink: 1,
     fontSize: 18,
     fontWeight: '800',
     color: colors.onDark,
   },
+  // Fixed height so the spinner showing up doesn't change the header's size.
+  locationSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 20,
+    marginTop: 2,
+  },
   locationSub: {
+    flexShrink: 1,
     fontSize: 12,
     color: colors.onDarkMuted,
-    marginTop: 4,
   },
   avatarButton: {
     marginLeft: 12,
@@ -444,29 +548,32 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   dishesList: {
-    paddingTop: 10,
-    gap: 12,
+    paddingTop: 4,
   },
   dishCard: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
+    alignItems: 'flex-start',
+    gap: 14,
+    paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: colors.bg,
   },
+  dishCardLast: {
+    borderBottomWidth: 0,
+    paddingBottom: 4,
+  },
   dishInfo: {
     flex: 1,
-    paddingRight: 12,
   },
   dishHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 6,
   },
   vegIndicator: {
     width: 14,
     height: 14,
+    marginTop: 2,
     borderWidth: 1.5,
     borderColor: colors.brand,
     borderRadius: 2,
@@ -479,8 +586,16 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: colors.brand,
   },
+  nonVegIndicator: {
+    borderColor: colors.danger,
+  },
+  nonVegDot: {
+    backgroundColor: colors.danger,
+  },
   dishName: {
+    flex: 1,
     fontSize: 14,
+    lineHeight: 18,
     fontWeight: '700',
     color: colors.text,
   },
@@ -488,7 +603,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: colors.text,
-    marginTop: 3,
+    marginTop: 4,
   },
   dishDesc: {
     fontSize: 12,
@@ -509,15 +624,27 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.accent,
   },
-  dishAction: {
-    minWidth: 80,
-    alignItems: 'flex-end',
+  // Same width with or without a photo, so the Add buttons line up down the list.
+  dishSide: {
+    width: DISH_SIDE,
+    gap: 10,
   },
+  dishSideNoPhoto: {
+    alignSelf: 'center',
+  },
+  dishPhoto: {
+    width: DISH_SIDE,
+    height: DISH_SIDE,
+    borderRadius: radius.md,
+    backgroundColor: colors.bg,
+  },
+  // Add and the stepper share one size, so the list doesn't shift when a dish goes in the cart.
   addButton: {
+    height: 36,
+    borderRadius: radius.sm,
     backgroundColor: colors.brand,
-    borderRadius: radius.pill,
-    paddingVertical: 8,
-    paddingHorizontal: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   addButtonText: {
     color: colors.onDark,
@@ -525,16 +652,18 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   stepperBox: {
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.brand,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.brand,
-    borderRadius: 8,
-    paddingHorizontal: 4,
-    paddingVertical: 3,
+    justifyContent: 'space-between',
   },
   stepperBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    width: 34,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   stepperBtnText: {
     color: colors.onDark,

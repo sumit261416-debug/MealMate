@@ -2,10 +2,22 @@ import { useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
-import { Button, Card, colors, enter, Field, FormScrollView, Notice } from '@mealmate/ui';
+import {
+  Button,
+  Card,
+  CODE_LENGTH,
+  CodeField,
+  colors,
+  enter,
+  Field,
+  FormScrollView,
+  Notice,
+  ResendLink,
+  useCountdown,
+} from '@mealmate/ui';
 
 import { apiFetch } from '@/lib/api';
-import { useSession } from '@/lib/session';
+import { useSession, type CodeTimes } from '@/lib/session';
 
 export default function ForgotPasswordScreen() {
   const params = useLocalSearchParams<{ email?: string }>();
@@ -17,9 +29,21 @@ export default function ForgotPasswordScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [resendIn, setResendIn] = useCountdown();
 
   const isReset = step === 'reset';
-  const ready = Boolean(email.trim()) && (!isReset || (code.length === 8 && password.length >= 8));
+  const ready = Boolean(email.trim()) && (!isReset || (code.length === CODE_LENGTH && password.length >= 8));
+
+  async function sendCode() {
+    const sent = await apiFetch<CodeTimes>('/auth/partner/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim() }),
+    });
+    setRequested(true);
+    setCode('');
+    setResendIn(sent.resendInSeconds);
+    setStep('reset');
+  }
 
   async function submit() {
     if (!ready || busy) return;
@@ -35,22 +59,20 @@ export default function ForgotPasswordScreen() {
         await signIn(email.trim(), password);
         return;
       }
-      await apiFetch('/auth/partner/forgot-password', {
-        method: 'POST',
-        body: JSON.stringify({ email: email.trim() }),
-      });
-      setRequested(true);
-      setStep('reset');
+      await sendCode();
     } catch (e) {
       setError((e as Error).message);
     }
     setBusy(false);
   }
 
-  function switchStep() {
-    setStep(isReset ? 'request' : 'reset');
-    setRequested(false);
+  async function resend() {
     setError(undefined);
+    try {
+      await sendCode();
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   return (
@@ -62,10 +84,10 @@ export default function ForgotPasswordScreen() {
       <StatusBar style="dark" />
       <Text style={styles.intro}>
         {!isReset
-          ? 'Enter your kitchen email. The MealMate team will call your registered mobile number with a reset code.'
+          ? `Enter your kitchen email. We'll email you a ${CODE_LENGTH}-digit code.`
           : requested
-            ? 'Request sent. If this email has a kitchen account, we will call its registered mobile number with an 8-digit code.'
-            : 'Enter the 8-digit code the MealMate team gave you and choose a new password.'}
+            ? `If this email has a kitchen account, we emailed it a ${CODE_LENGTH}-digit code. It works for 10 minutes. Can't find it? Check Spam.`
+            : 'Enter the code from the email, or the one the MealMate team gave you, and choose a new password.'}
       </Text>
       {error && <Notice text={error} tone="danger" />}
       <Card entering={enter(0)} style={styles.card}>
@@ -80,15 +102,7 @@ export default function ForgotPasswordScreen() {
         />
         {isReset && (
           <>
-            <Field
-              label="Reset code"
-              placeholder="8 digits"
-              keyboardType="number-pad"
-              textContentType="oneTimeCode"
-              maxLength={8}
-              value={code}
-              onChangeText={setCode}
-            />
+            <CodeField label="Code" value={code} onChangeText={setCode} />
             <Field
               label="New password"
               placeholder="Min 8 characters"
@@ -100,16 +114,15 @@ export default function ForgotPasswordScreen() {
             />
           </>
         )}
-        <Button
-          title={isReset ? 'Change password' : 'Request reset code'}
-          disabled={!ready}
-          loading={busy}
-          onPress={submit}
-        />
+        <Button title={isReset ? 'Change password' : 'Send code'} disabled={!ready} loading={busy} onPress={submit} />
       </Card>
-      <Pressable onPress={switchStep} hitSlop={8}>
-        <Text style={styles.link}>{isReset ? 'Ask for a new code' : 'I already have a code'}</Text>
-      </Pressable>
+      {isReset ? (
+        <ResendLink label="Send a new code" seconds={resendIn} disabled={!email.trim()} onPress={resend} />
+      ) : (
+        <Pressable onPress={() => setStep('reset')} hitSlop={8}>
+          <Text style={styles.link}>I already have a code</Text>
+        </Pressable>
+      )}
     </FormScrollView>
   );
 }

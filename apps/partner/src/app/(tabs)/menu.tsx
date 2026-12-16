@@ -4,6 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View }
 import { FadeOut } from 'react-native-reanimated';
 import { Button, Card, colors, enter, layout, Loading, radius, useSheet } from '@mealmate/ui';
 
+import { DishPhotoTile } from '@/components/DishPhotoTile';
 import type { Menu, MenuItem } from '@/lib/api';
 import { formatInr } from '@/lib/format';
 import { useSession } from '@/lib/session';
@@ -37,6 +38,15 @@ export default function MenuScreen() {
         method: 'PATCH',
         body: JSON.stringify({ isAvailable: !item.isAvailable }),
       }),
+    );
+  }
+
+  function photoChanged(updated: MenuItem) {
+    menus.setData((current) =>
+      current?.map((menu) => ({
+        ...menu,
+        items: menu.items.map((i) => (i.id === updated.id ? { ...i, imageUrl: updated.imageUrl } : i)),
+      })),
     );
   }
 
@@ -77,11 +87,14 @@ export default function MenuScreen() {
               layout={layout}
               style={[styles.item, !item.isAvailable && styles.soldOut]}
             >
-              <View style={[styles.vegMark, { borderColor: item.isVeg ? colors.brand : colors.danger }]}>
-                <View style={[styles.vegDot, { backgroundColor: item.isVeg ? colors.brand : colors.danger }]} />
-              </View>
+              <DishPhotoTile item={item} onChanged={photoChanged} />
               <View style={styles.itemBody}>
-                <Text style={styles.itemName}>{item.name}</Text>
+                <View style={styles.nameRow}>
+                  <View style={[styles.vegMark, { borderColor: item.isVeg ? colors.brand : colors.danger }]}>
+                    <View style={[styles.vegDot, { backgroundColor: item.isVeg ? colors.brand : colors.danger }]} />
+                  </View>
+                  <Text style={styles.itemName}>{item.name}</Text>
+                </View>
                 <View style={styles.metaRow}>
                   <Text style={styles.price}>{formatInr(item.pricePaise)}</Text>
                   {item.dailyCapacity ? <Text style={styles.meta}>{item.dailyCapacity}/day</Text> : null}
@@ -130,18 +143,19 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 16, fontWeight: '700', color: colors.muted, marginBottom: 6 },
   item: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   soldOut: { opacity: 0.6 },
+  nameRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   vegMark: {
-    width: 18,
-    height: 18,
+    width: 16,
+    height: 16,
     borderWidth: 1.5,
     borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 3,
   },
-  vegDot: { width: 8, height: 8, borderRadius: 4 },
+  vegDot: { width: 7, height: 7, borderRadius: 4 },
   itemBody: { flex: 1, gap: 6 },
-  itemName: { fontSize: 17, fontWeight: '800', color: colors.text },
+  itemName: { fontSize: 17, fontWeight: '800', color: colors.text, flexShrink: 1 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   price: {
     fontSize: 13,

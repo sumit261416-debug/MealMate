@@ -2,6 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
+import { apiOrigin, removeDishPhotoFile, withImageUrl } from "../../lib/dish-photos.js";
+import { notifyDishPhotoRemoved, notifyMenuLive } from "../../lib/notifications.js";
 import { prisma } from "../../lib/prisma.js";
 
 export const listSchema = z.object({
@@ -16,6 +18,11 @@ export const listSchema = z.object({
 
 export const publishSchema = z.object({
   isPublished: z.boolean(),
+});
+
+export const removePhotoSchema = z.object({
+  // Sent to the kitchen with the notification.
+  reason: z.string().trim().max(200).optional(),
 });
 
 export function createMenusRouter(): Router {
@@ -60,7 +67,13 @@ export function createMenusRouter(): Router {
         }),
       ]);
 
-      res.json({ page: query.page, pageSize: query.pageSize, total, items });
+      const origin = apiOrigin(req);
+      res.json({
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        items: items.map((menu) => ({ ...menu, items: menu.items.map((item) => withImageUrl(item, origin)) })),
+      });
     } catch (error) {
       sendError(res, error);
     }
@@ -99,8 +112,43 @@ export function createMenusRouter(): Router {
         entityId: updated.id,
         ip: req.ip,
       });
+      if (body.isPublished && !existing.isPublished) void notifyMenuLive(updated.id);
 
       res.json(updated);
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // Takes down a dish photo that breaks the rules (not the dish, not food, someone's face…).
+  router.delete("/items/:itemId/photo", async (req, res) => {
+    try {
+      const { reason } = removePhotoSchema.parse(req.body ?? {});
+      const item = await prisma.menuItem.findUnique({ where: { id: req.params.itemId } });
+      if (!item) {
+        throw new AppError(404, "Menu item not found", "NOT_FOUND");
+      }
+      if (item.imageKey) {
+        const { count } = await prisma.menuItem.updateMany({
+          where: { id: item.id, imageKey: item.imageKey },
+          data: { imageKey: null },
+        });
+        if (count === 0) {
+          throw new AppError(409, "The kitchen changed this photo meanwhile. Reload and check again.", "PHOTO_CHANGED");
+        }
+        removeDishPhotoFile(item.imageKey);
+        await writeAuditLog({
+          actorId: req.authUser!.id,
+          action: "menu_item.photo_removed",
+          entityType: "menu_item",
+          entityId: item.id,
+          metadata: { reason: reason || null },
+          ip: req.ip,
+        });
+        void notifyDishPhotoRemoved(item.id, reason ?? null);
+      }
+
+      res.json(withImageUrl({ ...item, imageKey: null }, apiOrigin(req)));
     } catch (error) {
       sendError(res, error);
     }

@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
-import { colors, enter, radius, shadow, Tap, useSheet } from '@mealmate/ui';
+import { colors, enter, Loading, radius, shadow, Tap, useSheet } from '@mealmate/ui';
 import {
   addressPoint,
   CustomerAddress,
@@ -84,6 +84,9 @@ export default function SubscriptionsScreen() {
       setSubscribing(false);
     }
   }
+
+  // Show the page once plans have loaded, so the active-plan cards don't push everything down.
+  if (loading) return <Loading />;
 
   return (
     <View style={styles.safe}>

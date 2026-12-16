@@ -4,6 +4,8 @@ import { z } from "zod";
 import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
 import { allowedKitchenTransitions } from "../../lib/order-transitions.js";
+import { notifyOrderStatus } from "../../lib/notifications.js";
+import { KITCHEN_HIDDEN_STATUSES, UNPAID_ORDER_STATUSES } from "../../lib/payments.js";
 import { prisma } from "../../lib/prisma.js";
 
 export const listSchema = z.object({
@@ -23,6 +25,26 @@ export const statusSchema = z.object({
   note: z.string().max(250).optional(),
 });
 
+/**
+ * Orders the kitchen ever received. Unpaid orders stay with the customer until the payment is confirmed,
+ * and the ones cancelled or expired before payment never reach the kitchen at all.
+ */
+const kitchenVisible = {
+  status: { notIn: KITCHEN_HIDDEN_STATUSES },
+  NOT: {
+    status: "cancelled" as const,
+    statusHistory: { some: { toStatus: "cancelled" as const, fromStatus: { in: UNPAID_ORDER_STATUSES } } },
+  },
+};
+
+/** Who cancelled the order and why, from its history, so the kitchen knows not to cook it. */
+const cancellationEntry = {
+  where: { toStatus: "cancelled" as const },
+  select: { note: true, createdAt: true },
+  orderBy: { createdAt: "desc" as const },
+  take: 1,
+};
+
 export function createPartnerOrdersRouter(): Router {
   const router = Router();
 
@@ -33,7 +55,8 @@ export function createPartnerOrdersRouter(): Router {
 
       const where = {
         partnerId,
-        ...(query.status ? { status: { in: query.status } } : {}),
+        ...kitchenVisible,
+        status: { notIn: KITCHEN_HIDDEN_STATUSES, ...(query.status ? { in: query.status } : {}) },
         ...(query.slot ? { mealSlot: { code: query.slot } } : {}),
       };
 
@@ -43,6 +66,7 @@ export function createPartnerOrdersRouter(): Router {
           where,
           include: {
             items: true,
+            statusHistory: cancellationEntry,
             mealSlot: { select: { code: true, displayName: true } },
             address: {
               select: {
@@ -63,8 +87,9 @@ export function createPartnerOrdersRouter(): Router {
         }),
       ]);
 
-      const formatted = items.map((o) => ({
+      const formatted = items.map(({ statusHistory, ...o }) => ({
         ...o,
+        cancellation: o.status === "cancelled" ? (statusHistory[0] ?? null) : null,
         allowedTransitions: allowedKitchenTransitions(o),
       }));
 
@@ -83,7 +108,7 @@ export function createPartnerOrdersRouter(): Router {
     try {
       const partnerId = req.authPartner!.id;
       const order = await prisma.order.findFirst({
-        where: { id: req.params.id, partnerId },
+        where: { id: req.params.id, partnerId, ...kitchenVisible },
         include: {
           items: true,
           mealSlot: true,
@@ -111,11 +136,14 @@ export function createPartnerOrdersRouter(): Router {
       const body = statusSchema.parse(req.body);
 
       const existing = await prisma.order.findFirst({
-        where: { id: req.params.id, partnerId },
+        where: { id: req.params.id, partnerId, ...kitchenVisible },
       });
 
       if (!existing) {
         throw new AppError(404, "Order not found", "NOT_FOUND");
+      }
+      if (existing.status === "cancelled") {
+        throw new AppError(409, "This order was cancelled. Don't prepare it.", "ORDER_CANCELLED");
       }
 
       const allowed = allowedKitchenTransitions(existing);
@@ -128,10 +156,18 @@ export function createPartnerOrdersRouter(): Router {
       }
 
       const updated = await prisma.$transaction(async (tx) => {
-        const order = await tx.order.update({
-          where: { id: existing.id },
+        // Only if nobody changed it meanwhile: the customer may have just cancelled it.
+        const moved = await tx.order.updateMany({
+          where: { id: existing.id, status: existing.status },
           data: { status: body.status },
         });
+        if (moved.count === 0) {
+          const now = await tx.order.findUnique({ where: { id: existing.id }, select: { status: true } });
+          throw now?.status === "cancelled"
+            ? new AppError(409, "The customer just cancelled this order. Don't prepare it.", "ORDER_CANCELLED")
+            : new AppError(409, "This order just changed. Pull to refresh.", "ORDER_CHANGED");
+        }
+        const order = await tx.order.findUniqueOrThrow({ where: { id: existing.id } });
 
         await tx.orderStatusHistory.create({
           data: {
@@ -159,6 +195,7 @@ export function createPartnerOrdersRouter(): Router {
         ip: req.ip,
       });
 
+      void notifyOrderStatus(updated.id);
       res.json({
         ...updated,
         allowedTransitions: allowedKitchenTransitions(updated),

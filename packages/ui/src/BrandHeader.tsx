@@ -50,7 +50,7 @@ function Logo() {
   const pop = useSharedValue(0);
   const float = useSharedValue(0);
   useEffect(() => {
-    pop.value = withDelay(ENTRANCE_DELAY, withSpring(1, { duration: 900, dampingRatio: 0.5 }));
+    pop.value = withDelay(ENTRANCE_DELAY, withSpring(1, { duration: 700, dampingRatio: 0.75 }));
     float.value = withRepeat(withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.quad) }), -1, true);
   }, [pop, float]);
   const style = useAnimatedStyle(() => ({
