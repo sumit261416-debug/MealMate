@@ -22,7 +22,7 @@ const COPY: Record<CodePurpose, { title: string; action: string; notYou: string 
   signup: {
     title: "Verify your email",
     action: "to finish creating your account",
-    notYou: "If you didn't try to create an account, ignore this email. No account is made without this code.",
+    notYou: "If you didn't try to create an account, ignore this email. No account is made without this OTP.",
   },
   password_reset: {
     title: "Reset your password",
@@ -46,10 +46,10 @@ export function codeEmail(input: {
   const appName = app === "partner" ? "MealMate Partner app" : "MealMate app";
   const firstName = input.name?.trim().split(/\s+/)[0];
   const greeting = firstName ? `Hi ${firstName},` : "Hi,";
-  const intro = `Enter this code in the ${appName} ${copy.action}.`;
-  const warning = `This code works for ${minutes} minutes. Never share it with anyone, including MealMate staff.`;
+  const intro = `Enter this OTP in the ${appName} ${copy.action}.`;
+  const warning = `This OTP works for ${minutes} minutes. Never share it with anyone, including MealMate staff.`;
   const footer = `Sent by MealMate because this email address was entered in the ${appName}.`;
-  const subject = `${code} is your MealMate code`;
+  const subject = `${code} is your MealMate OTP`;
 
   const text = [greeting, "", intro, "", code, "", warning, "", copy.notYou, "", "—", footer].join("\n");
 
@@ -63,7 +63,7 @@ export function codeEmail(input: {
 <title>${escapeHtml(subject)}</title>
 </head>
 <body style="margin:0;padding:0;background:${COLORS.page};">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">Your code is ${code}. It works for ${minutes} minutes.</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">Your OTP is ${code}. It works for ${minutes} minutes.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${COLORS.page};">
 <tr><td align="center" style="padding:32px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;background:${COLORS.card};border:1px solid ${COLORS.line};border-radius:16px;border-collapse:separate;overflow:hidden;">
@@ -75,7 +75,7 @@ export function codeEmail(input: {
 <p style="margin:0 0 8px;font-size:16px;line-height:24px;">${escapeHtml(greeting)}</p>
 <p style="margin:0 0 24px;font-size:16px;line-height:24px;">${intro}</p>
 <div style="background:${COLORS.codeBg};border-radius:12px;padding:20px 12px 20px 22px;text-align:center;font-family:${MONO};font-size:34px;line-height:40px;font-weight:800;letter-spacing:10px;color:${COLORS.codeText};">${code}</div>
-<p style="margin:24px 0 0;font-size:14px;line-height:22px;color:${COLORS.muted};">This code works for <strong style="color:${COLORS.text};">${minutes} minutes</strong>. Never share it with anyone, including MealMate staff.</p>
+<p style="margin:24px 0 0;font-size:14px;line-height:22px;color:${COLORS.muted};">This OTP works for <strong style="color:${COLORS.text};">${minutes} minutes</strong>. Never share it with anyone, including MealMate staff.</p>
 <p style="margin:12px 0 0;font-size:14px;line-height:22px;color:${COLORS.muted};">${copy.notYou}</p>
 </td></tr>
 <tr><td style="padding:20px 32px;border-top:1px solid ${COLORS.line};font-family:${FONT};font-size:12px;line-height:18px;color:${COLORS.muted};">${footer}</td></tr>

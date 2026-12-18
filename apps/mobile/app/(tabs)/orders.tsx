@@ -15,8 +15,10 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { colors, enter, PulseDot, radius, shadow, Tap, useSheet, usePushReceived } from '@mealmate/ui';
 import { CustomerService, Order, payForOrder } from '@/lib/api';
 import { isLive, liveStatusText, statusLabel, UNPAID_STATUSES } from '@/lib/orders';
+import { useBackToAccount } from '@/lib/back-to-account';
 
 export default function OrdersScreen() {
+  useBackToAccount();
   const alert = useSheet();
   const router = useRouter();
   const [orders, setOrders] = useState<Order[]>([]);

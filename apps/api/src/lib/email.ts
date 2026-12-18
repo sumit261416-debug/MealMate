@@ -41,7 +41,14 @@ export async function sendCodeEmail(input: {
     return;
   }
   const { subject, text, html } = codeEmail({ ...input, minutes: OTP_TTL_MINUTES });
-  await mailer(settings).sendMail({ from: settings.MAIL_FROM, to: input.to, subject, text, html });
+  const mail = { from: settings.MAIL_FROM, to: input.to, subject, text, html };
+  try {
+    await mailer(settings).sendMail(mail);
+  } catch (error) {
+    // A pooled connection the server closed while idle fails once; a fresh one usually works.
+    console.warn("Code email failed, retrying once:", (error as Error).message);
+    await mailer(settings).sendMail(mail);
+  }
 }
 
 let transport: Transporter | undefined;
@@ -52,6 +59,9 @@ function mailer(settings: z.infer<typeof emailEnv>): Transporter {
     secure: settings.SMTP_PORT === 465,
     auth: { user: settings.SMTP_USER, pass: settings.SMTP_PASS },
     connectionTimeout: 10_000,
+    // Keeps the signed-in connection between emails, so a code doesn't wait for a new SMTP login.
+    pool: true,
+    maxConnections: 2,
   });
   return transport;
 }

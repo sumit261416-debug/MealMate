@@ -315,7 +315,22 @@
   }
 
   .mm-dash-chart-row {
-    grid-template-columns: 1fr;
-    gap: 0.25rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.3rem 0.75rem;
+    margin-bottom: 0.7rem;
+  }
+
+  .mm-dash-chart-row > span:first-child {
+    grid-row: 1;
+  }
+
+  .mm-dash-chart-row > strong {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .mm-dash-chart-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }

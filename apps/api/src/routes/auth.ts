@@ -3,6 +3,7 @@ import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
+import { getAdminAccess } from "../lib/admin-access.js";
 import { writeAuditLog } from "../lib/audit.js";
 import { AppError, sendError } from "../lib/errors.js";
 import { codesByEmail, sendCodeEmail } from "../lib/email.js";
@@ -23,7 +24,12 @@ export const loginSchema = z.object({
 export const accountSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
   email: z.string().trim().toLowerCase().email().max(255),
-  phone: z.string().trim().regex(/^\+?\d{10,13}$/, "Enter a valid phone number"),
+  // Indian mobiles only, stored as the bare 10 digits. A +91, 91 or 0 in front, spaces and dashes are allowed.
+  phone: z
+    .string()
+    .trim()
+    .regex(/^(?:\+?91|0)?[\s-]*[6-9](?:[\s-]*\d){9}$/, "Enter a valid 10-digit Indian mobile number")
+    .transform((value) => value.replace(/\D/g, "").slice(-10)),
   password: z.string().min(8).max(200),
 });
 
@@ -31,7 +37,7 @@ export const partnerAccountSchema = accountSchema.extend({
   businessName: z.string().trim().min(2).max(100),
 });
 
-const otpCode = z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code");
+const otpCode = z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit OTP");
 
 /** The code `POST /auth/{app}/signup/otp` emailed. Needed whenever that request sent one. */
 const signupCode = { code: otpCode.optional() };
@@ -99,7 +105,8 @@ export function createAuthRouter(config: AppConfig): Router {
       }
 
       const roles = user.roles.map((r) => r.role);
-      const isAllowed = roles.includes("admin") || roles.includes("kitchen_partner") || roles.includes("customer");
+      const isStaff = roles.includes("admin") || roles.includes("employee");
+      const isAllowed = isStaff || roles.includes("kitchen_partner") || roles.includes("customer");
       if (!isAllowed) {
         throw invalid;
       }
@@ -119,7 +126,7 @@ export function createAuthRouter(config: AppConfig): Router {
         partnerInfo = partner;
       }
 
-      const audience = roles.includes("admin")
+      const audience = isStaff
         ? "mealmate-admin"
         : roles.includes("kitchen_partner")
         ? "mealmate-partner"
@@ -134,7 +141,13 @@ export function createAuthRouter(config: AppConfig): Router {
 
       await writeAuditLog({
         actorId: user.id,
-        action: roles.includes("admin") ? "admin.login" : roles.includes("kitchen_partner") ? "partner.login" : "customer.login",
+        action: roles.includes("admin")
+          ? "admin.login"
+          : roles.includes("employee")
+          ? "employee.login"
+          : roles.includes("kitchen_partner")
+          ? "partner.login"
+          : "customer.login",
         entityType: "user",
         entityId: user.id,
         ip: req.ip,
@@ -165,10 +178,10 @@ export function createAuthRouter(config: AppConfig): Router {
 
   const otpLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 10,
+    max: 20,
     standardHeaders: true,
     legacyHeaders: false,
-    message: { error: "Too many code requests. Try again in 15 minutes.", code: "RATE_LIMITED" },
+    message: { error: "Too many OTP requests. Try again in 15 minutes.", code: "RATE_LIMITED" },
   });
 
   for (const audience of ["customer", "partner"] as const) {
@@ -192,7 +205,7 @@ export function createAuthRouter(config: AppConfig): Router {
 
         const wait = await otpCooldown("signup", account.email);
         if (wait > 0) {
-          throw new AppError(429, `Wait ${wait} seconds before asking for a new code.`, "OTP_COOLDOWN");
+          throw new AppError(429, `Wait ${wait} seconds before asking for a new OTP.`, "OTP_COOLDOWN");
         }
 
         const code = await issueOtp("signup", account.email);
@@ -217,17 +230,17 @@ export function createAuthRouter(config: AppConfig): Router {
 
         let codeId: string | null = null;
         if (codesByEmail()) {
-          if (!body.code) throw new AppError(400, "Enter the code we sent to your email", "OTP_REQUIRED");
+          if (!body.code) throw new AppError(400, "Enter the OTP we sent to your email", "OTP_REQUIRED");
           codeId = await checkOtp("signup", body.email, body.code);
           if (!codeId) {
-            throw new AppError(400, "This code is wrong or has expired. Check it or ask for a new one.", "INVALID_OTP");
+            throw new AppError(400, "This OTP is wrong or has expired. Check it or ask for a new one.", "INVALID_OTP");
           }
         }
 
         const data = await userData(body);
         const user = await prisma.$transaction(async (tx) => {
           if (codeId && !(await consumeOtp(tx, codeId))) {
-            throw new AppError(400, "This code was already used. Ask for a new one.", "INVALID_OTP");
+            throw new AppError(400, "This OTP was already used. Ask for a new one.", "INVALID_OTP");
           }
           return tx.user.create({ data: { ...data, roles: { create: { role } } } });
         });
@@ -314,13 +327,16 @@ export function createAuthRouter(config: AppConfig): Router {
       if (!user) {
         throw new AppError(401, "Authentication required", "UNAUTHENTICATED");
       }
+      const roles = user.roles.map((r) => r.role);
       res.json({
         id: user.id,
         email: user.email,
         fullName: user.fullName,
         phone: user.phone,
-        roles: user.roles.map((r) => r.role),
+        roles,
         partner: user.kitchenPartner ?? null,
+        // What the admin panel shows: null unless a super admin or an employee.
+        adminAccess: await getAdminAccess(user.id, roles),
       });
     } catch (error) {
       sendError(res, error);

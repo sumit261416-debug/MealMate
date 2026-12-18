@@ -271,6 +271,8 @@ function sendRazorpayPage(res: Response, summary: Summary, options: Record<strin
 
 function sendDemoPage(res: Response, summary: Summary) {
   const nonce = randomBytes(16).toString("base64");
+  // The app's own scheme (mealmate:, mealmate-test:, exp:), already checked when the payment started.
+  const appScheme = new URL(summary.cancelUrl).protocol;
   page(
     res,
     nonce,
@@ -283,7 +285,7 @@ function sendDemoPage(res: Response, summary: Summary) {
     </form>
     <a class="link" href="${escapeHtml(summary.cancelUrl)}">Cancel</a>`,
     // form-action also covers the redirect back into the app after the form is sent.
-    `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self' mealmate: exp: exps:; base-uri 'none'; frame-ancestors 'none'`,
+    `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self' ${appScheme}; base-uri 'none'; frame-ancestors 'none'`,
   );
 }
 

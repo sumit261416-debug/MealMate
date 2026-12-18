@@ -1,9 +1,12 @@
 #!/bin/bash
 # Builds an Android app for Google Play (.aab) and for testing on a phone (.apk).
 # Usage: scripts/build-android.sh mobile|partner
+# Test app that talks to an API on this laptop (installs next to the store app, see scripts/app-variant.js):
+#   APP_VARIANT=test EXPO_PUBLIC_API_URL=http://<laptop IP>:4000/v1 scripts/build-android.sh mobile
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app=${1:?Say which app: mobile or partner}
+variant=${APP_VARIANT:-}
 root=$PWD
 key=$root/android-signing
 
@@ -34,10 +37,14 @@ android.injected.signing.key.alias=upload
 android.injected.signing.key.password=$(cat "$key/password.txt")
 PROPS
 
-(cd android && NODE_ENV=production ./gradlew app:bundleRelease app:assembleRelease)
+# A test app only needs the .apk: it never goes to Google Play.
+tasks=(app:assembleRelease)
+[ -z "$variant" ] && tasks=(app:bundleRelease "${tasks[@]}")
+(cd android && NODE_ENV=production ./gradlew "${tasks[@]}")
 
 version=$(node -p "require('./app.json').expo.version + '-' + require('./app.json').expo.android.versionCode")
+out="$root/store/builds/mealmate-$app-$version${variant:+-$variant}"
 mkdir -p "$root/store/builds"
-cp android/app/build/outputs/bundle/release/app-release.aab "$root/store/builds/mealmate-$app-$version.aab"
-cp android/app/build/outputs/apk/release/app-release.apk "$root/store/builds/mealmate-$app-$version.apk"
-ls -lh "$root/store/builds/mealmate-$app-$version".*
+[ -z "$variant" ] && cp android/app/build/outputs/bundle/release/app-release.aab "$out.aab"
+cp android/app/build/outputs/apk/release/app-release.apk "$out.apk"
+ls -lh "$out".*

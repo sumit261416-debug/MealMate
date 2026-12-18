@@ -652,11 +652,28 @@ export function createCustomerRouter(config: AppConfig): Router {
       const body = createSubscriptionSchema.parse(req.body);
       const customerId = req.authUser!.id;
 
-      const partner = await prisma.kitchenPartner.findFirst({
-        where: { id: body.partnerId, status: "approved" },
-      });
-      if (!partner) {
+      const [address, partner, policy] = await Promise.all([
+        prisma.customerAddress.findFirst({ where: { id: body.addressId, userId: customerId } }),
+        prisma.kitchenPartner.findFirst({ where: { id: body.partnerId, status: "approved" } }),
+        getOpsPolicy(),
+      ]);
+      if (!address || address.latitude === null || address.longitude === null) {
+        throw new AppError(400, "Choose an address with a map location", "INVALID_ADDRESS");
+      }
+      if (!partner || partner.latitude === null || partner.longitude === null) {
         throw new AppError(404, "Kitchen partner not found", "PARTNER_NOT_FOUND");
+      }
+      // Same rule as orders: a plan is only for a kitchen within the service radius of the delivery address.
+      const distance = distanceMeters(
+        { latitude: address.latitude, longitude: address.longitude },
+        { latitude: partner.latitude, longitude: partner.longitude },
+      );
+      if (distance > policy.serviceRadiusMeters) {
+        throw new AppError(
+          400,
+          `This kitchen is ${distance} m away. You can subscribe to kitchens within ${policy.serviceRadiusMeters} m.`,
+          "OUT_OF_RANGE",
+        );
       }
 
       const totalMeals = body.planType === "weekly" ? 7 : 30;

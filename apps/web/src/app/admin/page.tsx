@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { adminFetch } from "@/lib/admin-api";
 import { formatInrFromPaise } from "@/lib/format";
-import { EmptyState, ErrorBanner, PageHeader } from "@/components/ui";
+import { EmptyState, ErrorBanner, humanize, PageHeader } from "@/components/ui";
 import "./dashboard.css";
 
 type Dashboard = {
@@ -259,7 +259,7 @@ export default function DashboardPage() {
                 ) : (
                   ordersByStatus.map((row) => (
                     <div key={row.status} className="mm-dash-chart-row">
-                      <span>{row.status}</span>
+                      <span>{humanize(row.status)}</span>
                       <div className="mm-dash-chart-track">
                         <span
                           style={{
@@ -279,7 +279,7 @@ export default function DashboardPage() {
                 ) : (
                   paymentsByStatus.map((row) => (
                     <div key={row.status} className="mm-dash-chart-row">
-                      <span>{row.status}</span>
+                      <span>{humanize(row.status)}</span>
                       <div className="mm-dash-chart-track">
                         <span
                           style={{

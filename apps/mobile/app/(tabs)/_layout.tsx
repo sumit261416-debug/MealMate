@@ -11,6 +11,8 @@ const icon =
 export default function TabLayout() {
   return (
     <Tabs
+      // Back returns to the tab you came from (e.g. Account), not always to the first tab.
+      backBehavior="history"
       screenOptions={{
         tabBarActiveTintColor: colors.brand,
         tabBarInactiveTintColor: colors.muted,

@@ -18,6 +18,16 @@ const envSchema = z.object({
   EXPO_ACCESS_TOKEN: z.string().min(1).optional(),
   // Another push service base URL, e.g. a local stand-in while testing. Defaults to Expo's.
   EXPO_PUSH_URL: z.string().url().optional(),
+  // Reads dish photos so partners don't type every detail. Gemini's free tier comes first: a key
+  // from Google AI Studio or Google Cloud (API: generativelanguage.googleapis.com).
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
+  // Otherwise the Neon AI Gateway (neon.ts → aiGateway; needs prepaid credits). Neon sets both on
+  // its functions; locally: `neon env pull -s ai-gateway`.
+  NEON_AI_GATEWAY_BASE_URL: z.string().url().optional(),
+  NEON_AI_GATEWAY_TOKEN: z.string().min(1).optional(),
+  // A gateway model that takes images (GET <gateway>/v1/models); the catalog changes over time.
+  DISH_PHOTO_MODEL: z.string().min(1).default("llama-4-maverick"),
 });
 
 export type AppConfig = z.infer<typeof envSchema> & {

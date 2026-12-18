@@ -83,7 +83,22 @@ let registeredToken: string | null = null;
 let knownPermission: PushPermission | null = null;
 const permissionListeners = new Set<(permission: PushPermission) => void>();
 
-async function syncPush(ask: boolean) {
+// One sync at a time: getting the Expo token fetches the device token, which fires the token listener again.
+let syncing: Promise<void> | null = null;
+// The last device token the listener saw. Only a real change starts a new sync; otherwise a failing sync
+// (no network) would fire the listener, which syncs again, in an endless loop.
+let lastDeviceToken: string | null = null;
+
+function syncPush(ask: boolean): Promise<void> {
+  // A sync that may ask for permission still runs after a quiet one already under way.
+  if (ask && syncing) return syncing.then(() => syncPush(true));
+  syncing ??= runSync(ask).finally(() => {
+    syncing = null;
+  });
+  return syncing;
+}
+
+async function runSync(ask: boolean) {
   // Signing out meanwhile must not register this phone for the old account.
   const register = registerToken;
   try {
@@ -138,7 +153,12 @@ export function usePushNotifications({
       const permission = await getPushPermission();
       if (permission !== knownPermission || (permission === 'granted' && !registeredToken)) void syncPush(false);
     });
-    const tokens = Notifications.addPushTokenListener(() => void syncPush(false));
+    const tokens = Notifications.addPushTokenListener((token) => {
+      const key = JSON.stringify(token.data);
+      if (key === lastDeviceToken) return;
+      lastDeviceToken = key;
+      void syncPush(false);
+    });
     return () => {
       appState.remove();
       tokens.remove();

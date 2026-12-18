@@ -32,6 +32,8 @@ import {
 } from '@/lib/api';
 import { AddAddressModal } from '@/components/AddAddressModal';
 import { PlacedOrderSummary } from '@/components/PlacedOrderSummary';
+import { getChosenArea } from '@/lib/area';
+import { usePinAreas } from '@/lib/pin-areas';
 import { orderNumber } from '@/lib/orders';
 
 /** A step that still stops the order, in the order the sections appear on screen. */
@@ -74,6 +76,12 @@ export default function CartScreen() {
   // The order waiting for payment, reused when paying again for the same cart.
   const unpaid = useRef<{ key: string; order: Order } | null>(null);
   const [paymentNote, setPaymentNote] = useState<string | null>(null);
+  // Whether the cart's kitchen delivers to each saved address (within the service radius of its pin).
+  // An address it doesn't reach can't be picked, so an order can't go to a place the kitchen doesn't serve.
+  const [reach, setReach] = useState<Record<string, boolean>>({});
+  const pickedByHand = useRef(false);
+  const pinAreas = usePinAreas(addresses);
+  const cartKitchenId = cartItems[0]?.kitchenId;
 
   useEffect(() => {
     const unsub = subscribeCart(() => {
@@ -88,7 +96,8 @@ export default function CartScreen() {
       .then((list) => {
         setAddresses(list);
         if (list.length > 0) {
-          const defaultAddr = list.find((a) => a.isDefault) || list[0];
+          // The address picked on the home screen, so the cart checks the same kitchens the customer browsed.
+          const defaultAddr = list.find((a) => a.id === getChosenArea()) || list.find((a) => a.isDefault) || list[0];
           setSelectedAddressId(defaultAddr.id);
         }
       })
@@ -114,6 +123,49 @@ export default function CartScreen() {
     };
   }, [addresses, selectedAddressId]);
 
+  useEffect(() => {
+    if (!cartKitchenId) return;
+    let current = true;
+    for (const address of addresses) {
+      const point = addressPoint(address);
+      if (!point) continue;
+      CustomerService.getKitchens(point)
+        .then((result) => {
+          if (current) setReach((before) => ({ ...before, [address.id]: result.kitchens.some((k) => k.id === cartKitchenId) }));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      current = false;
+    };
+  }, [addresses, cartKitchenId]);
+
+  // The preselected address turned out to be too far: move to one the kitchen delivers to, unless picked by hand.
+  useEffect(() => {
+    if (pickedByHand.current || !selectedAddressId || reach[selectedAddressId] !== false) return;
+    const reachable = addresses.find((a) => reach[a.id]);
+    if (reachable) setSelectedAddressId(reachable.id);
+  }, [reach, addresses, selectedAddressId]);
+
+  function confirmDelete(address: CustomerAddress) {
+    alert('Remove this address?', `${address.pgName || 'This address'} will be removed from your saved places.`, [
+      { text: 'Keep it', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await CustomerService.deleteAddress(address.id);
+            setAddresses((list) => list.filter((a) => a.id !== address.id));
+            if (selectedAddressId === address.id) setSelectedAddressId(null);
+          } catch (err) {
+            alert('Could not remove it', err instanceof Error ? err.message : 'Please try again.');
+          }
+        },
+      },
+    ]);
+  }
+
   // While another address loads, the screen keeps showing the last result so fees and options don't blink;
   // checks before ordering only trust the result for the selected address.
   const shown = found?.result;
@@ -136,7 +188,7 @@ export default function CartScreen() {
       ? 'address'
       : !addressPoint(selectedAddress)
         ? 'pin'
-        : search && !kitchen
+        : reach[selectedAddress.id] === false || (search && !kitchen)
           ? 'kitchen'
           : null;
   const highlighted = flagged && flagged === missing ? missing : null;
@@ -387,15 +439,22 @@ export default function CartScreen() {
             ) : (
               addresses.map((addr) => {
                 const isSelected = selectedAddressId === addr.id;
+                const tooFar = reach[addr.id] === false;
+                const area = pinAreas[addr.id];
                 return (
                   <Pressable
                     key={addr.id}
-                    style={[styles.addrSelectRow, isSelected && styles.addrSelectActive]}
-                    onPress={() => setSelectedAddressId(addr.id)}>
+                    accessibilityState={{ selected: isSelected, disabled: tooFar }}
+                    style={[styles.addrSelectRow, isSelected && styles.addrSelectActive, tooFar && styles.addrTooFar]}
+                    onPress={() => {
+                      if (tooFar) return;
+                      pickedByHand.current = true;
+                      setSelectedAddressId(addr.id);
+                    }}>
                     <Ionicons
-                      name={isSelected ? 'radio-button-on' : 'radio-button-off'}
+                      name={tooFar ? 'ban-outline' : isSelected ? 'radio-button-on' : 'radio-button-off'}
                       size={18}
-                      color={isSelected ? colors.brand : colors.muted}
+                      color={tooFar ? colors.muted : isSelected ? colors.brand : colors.muted}
                     />
                     <View style={{ flex: 1, marginLeft: 8 }}>
                       <Text style={styles.addrTitle}>
@@ -405,7 +464,17 @@ export default function CartScreen() {
                       <Text style={styles.addrSub} numberOfLines={1}>
                         {addressPoint(addr) ? addr.line1 : 'No map pin — tap Manage to add it again'}
                       </Text>
+                      {area && <Text style={styles.addrPin} numberOfLines={1}>Map pin: {area}</Text>}
+                      {tooFar && <Text style={styles.addrTooFarText}>Outside this kitchen’s 1 km delivery area</Text>}
                     </View>
+                    <Pressable
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${addr.pgName || 'address'}`}
+                      onPress={() => confirmDelete(addr)}
+                      style={styles.addrDelete}>
+                      <Ionicons name="trash-outline" size={17} color={colors.muted} />
+                    </Pressable>
                   </Pressable>
                 );
               })
@@ -649,6 +718,10 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     marginBottom: 8,
   },
+  addrTooFar: { opacity: 0.55 },
+  addrPin: { fontSize: 11.5, color: colors.muted, marginTop: 2 },
+  addrTooFarText: { fontSize: 12, fontWeight: '700', color: colors.danger, marginTop: 3 },
+  addrDelete: { paddingLeft: 10, paddingVertical: 4, alignSelf: 'center' },
   addrSelectActive: {
     borderColor: colors.brand,
     backgroundColor: colors.brandSoft,

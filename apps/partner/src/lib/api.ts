@@ -21,6 +21,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, token?: 
       ...(typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
+  }).catch(() => {
+    // No network, or the server can't be reached: fetch only says "fetch failed".
+    throw new ApiError('Can’t reach MealMate right now. Check your internet connection and try again.', 0);
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {

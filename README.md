@@ -11,7 +11,9 @@ Daily tiffin marketplace for a bounded NCR pilot.
 
 ## Admin panel (Phase 1 + ops polish)
 
-Screens: login, dashboard, partners, customers, menus, orders, deliveries, refunds, payments, service config, support, audit log.
+Screens: login, dashboard, partners, customers, menus, orders, deliveries, refunds, payments, service config, support, app content, audit log, employees.
+
+Super admins (the `admin` role) add staff under **Employees** and tick the sections each one can use. An employee signs in to the same panel and sees only those sections; the API checks the section on every request, so a change applies to their next click. Deactivating an employee or setting a new password signs them out everywhere. Only super admins can manage employees.
 
 See also `docs/DEPLOYMENT.md` for staging/production hardening checklist.
 
@@ -21,7 +23,7 @@ Security baseline:
 - HttpOnly session cookie on the web BFF (token not in `localStorage`)
 - Argon2id passwords
 - Rate-limited login
-- Server-side role checks on every `/v1/admin/*` route
+- Server-side role and section checks on every `/v1/admin/*` route
 - Audited partner/menu/config/support changes
 - Pagination caps; no bulk export
 

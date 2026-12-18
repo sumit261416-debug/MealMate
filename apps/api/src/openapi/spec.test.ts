@@ -26,6 +26,8 @@ test("the document lists exactly the routes the API has", () => {
     DATABASE_URL: "unused",
     JWT_SECRET: "x".repeat(32),
     CORS_ORIGINS: "",
+    DISH_PHOTO_MODEL: "unused",
+    GEMINI_MODEL: "unused",
     corsOrigins: [],
   }) as unknown as { router: { stack: Layer[] } };
   assert.deepEqual(Object.keys(operations).sort(), listRoutes(app.router.stack).sort());

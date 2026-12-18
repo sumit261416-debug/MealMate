@@ -56,6 +56,12 @@ export function ErrorBanner({
   );
 }
 
+/** "out_for_delivery" → "Out for delivery". For codes from the API shown to people. */
+export function humanize(value: string): string {
+  const text = value.replace(/_/g, " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function Badge({
   children,
   tone = "neutral",
@@ -63,7 +69,23 @@ export function Badge({
   children: React.ReactNode;
   tone?: "neutral" | "ok" | "warn" | "danger" | "info";
 }) {
-  return <span className={`badge tone-${tone}`}>{children}</span>;
+  return <span className={`badge tone-${tone}`}>{typeof children === "string" ? humanize(children) : children}</span>;
+}
+
+/** Label / value rows for detail panels. Rows with an empty value are skipped. */
+export function KeyValue({ rows }: { rows: [label: string, value: React.ReactNode][] }) {
+  return (
+    <dl className="kv">
+      {rows
+        .filter(([, value]) => value !== null && value !== undefined && value !== false && value !== "")
+        .map(([label, value]) => (
+          <div className="kv-row" key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+    </dl>
+  );
 }
 
 export function Panel({

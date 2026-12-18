@@ -1,10 +1,14 @@
 import { router, Stack, type Href } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { colors, SheetProvider, themedHeaders, usePushNotifications, type PushData } from '@mealmate/ui';
+import { AnimatedSplash, colors, SheetProvider, themedHeaders, usePushNotifications, type PushData } from '@mealmate/ui';
 import { Platform } from 'react-native';
 
 import { apiFetch } from '@/lib/api';
 import { SessionProvider, useSession } from '@/lib/session';
+
+// The native splash stays up until the animated one below covers the screen.
+SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   return (
@@ -12,12 +16,21 @@ export default function RootLayout() {
       <SheetProvider>
         <StatusBar style="dark" />
         <RootNavigator />
+        <AnimatedSplash
+          icon={require('../../assets/splash-icon.png')}
+          background="#e8850c"
+          accent={colors.brandDark}
+          suffix=" Partner"
+          tagline="Your kitchen, your orders"
+          onShown={() => SplashScreen.hideAsync()}
+        />
       </SheetProvider>
     </SessionProvider>
   );
 }
 
-const headers = themedHeaders(() => router.back());
+// A screen opened from a link or notification has nothing behind it, so close to the home tab.
+const headers = themedHeaders(() => (router.canGoBack() ? router.back() : router.replace('/')));
 
 /** A tapped notification opens the orders list, the dashboard or the menu. */
 function openNotification(data: PushData) {

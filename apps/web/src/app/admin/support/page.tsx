@@ -92,7 +92,7 @@ export default function SupportPage() {
             setPage(1);
           }}
         >
-          <option value="">All</option>
+          <option value="">All statuses</option>
           <option value="open">Open</option>
           <option value="in_progress">In progress</option>
           <option value="resolved">Resolved</option>
@@ -123,7 +123,7 @@ export default function SupportPage() {
                   <td>
                     <div className="stack-sm">
                       <strong>{ticket.subject}</strong>
-                      <span className="muted">{ticket.body}</span>
+                      <span className="muted clamp-2" title={ticket.body}>{ticket.body}</span>
                       {ticket.order ? (
                         <span className="muted">Order {ticket.order.id}</span>
                       ) : null}
@@ -133,7 +133,9 @@ export default function SupportPage() {
                     {ticket.requester.fullName ?? ticket.requester.email}
                   </td>
                   <td>
-                    <Badge>{ticket.priority}</Badge>
+                    <Badge tone={ticket.priority === "high" ? "danger" : ticket.priority === "medium" ? "warn" : "neutral"}>
+                      {ticket.priority}
+                    </Badge>
                   </td>
                   <td>
                     <Badge
@@ -167,7 +169,10 @@ export default function SupportPage() {
             </tbody>
           </table>
           {data.items.length === 0 ? <p className="muted">No tickets found.</p> : null}
-          <Pager page={page} total={data.total} onPage={setPage} />
+          <div className="list-footer">
+            <span className="muted">{data.total.toLocaleString("en-IN")} total</span>
+            <Pager page={page} total={data.total} onPage={setPage} />
+          </div>
         </div>
       )}
     </div>

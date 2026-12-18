@@ -1,10 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { MealMateLogo } from "@/components/MealMateLogo";
 import { PageTransition } from "@/components/PageTransition";
+import { Panel } from "@/components/ui";
+import {
+  ADMIN_SECTIONS,
+  type AdminAccess,
+  type AdminPermission,
+  canOpen,
+  EMPLOYEES_HREF,
+} from "@/lib/admin-access";
 
 const STORAGE_KEY = "mm-admin-sidebar-collapsed";
 
@@ -20,22 +28,42 @@ type NavIcon =
   | "config"
   | "support"
   | "content"
-  | "audit";
+  | "audit"
+  | "employees";
 
-const links: { href: string; label: string; hint: string; icon: NavIcon }[] = [
-  { href: "/admin", label: "Dashboard", hint: "Ops overview", icon: "dashboard" },
-  { href: "/admin/partners", label: "Partners", hint: "Kitchen review", icon: "partners" },
-  { href: "/admin/customers", label: "Customers", hint: "Accounts", icon: "customers" },
-  { href: "/admin/menus", label: "Menus", hint: "Publish control", icon: "menus" },
-  { href: "/admin/orders", label: "Orders", hint: "Fulfilment", icon: "orders" },
-  { href: "/admin/deliveries", label: "Deliveries", hint: "Manual assign", icon: "deliveries" },
-  { href: "/admin/refunds", label: "Refunds", hint: "Approve queue", icon: "refunds" },
-  { href: "/admin/payments", label: "Payments", hint: "Reconcile", icon: "payments" },
-  { href: "/admin/service-config", label: "Service config", hint: "Areas & slots", icon: "config" },
-  { href: "/admin/support", label: "Support", hint: "Tickets", icon: "support" },
-  { href: "/admin/app-content", label: "App content", hint: "Customer info pages", icon: "content" },
-  { href: "/admin/audit", label: "Audit log", hint: "Trail", icon: "audit" },
-];
+const ICONS: Record<AdminPermission, NavIcon> = {
+  dashboard: "dashboard",
+  partners: "partners",
+  customers: "customers",
+  menus: "menus",
+  orders: "orders",
+  deliveries: "deliveries",
+  refunds: "refunds",
+  payments: "payments",
+  service_config: "config",
+  support: "support",
+  app_content: "content",
+  audit: "audit",
+};
+
+type NavLink = { href: string; label: string; hint: string; icon: NavIcon };
+
+const sectionLinks: NavLink[] = ADMIN_SECTIONS.map(({ href, label, hint, permission }) => ({
+  href,
+  label,
+  hint,
+  icon: ICONS[permission],
+}));
+
+const employeesLink: NavLink = { href: EMPLOYEES_HREF, label: "Employees", hint: "Staff access", icon: "employees" };
+
+/** What this person may open. Unknown access (the session check failed) shows everything; the API still decides. */
+function linksFor(access: AdminAccess | null | undefined): NavLink[] {
+  if (access === undefined) return sectionLinks;
+  if (!access) return [];
+  const allowed = sectionLinks.filter((link) => canOpen(access, link.href));
+  return access.superAdmin ? [...allowed, employeesLink] : allowed;
+}
 
 function NavGlyph({ name }: { name: NavIcon }) {
   const common = {
@@ -135,6 +163,15 @@ function NavGlyph({ name }: { name: NavIcon }) {
           <path d="M14 3v5h5M9 13h6M9 17h4" />
         </svg>
       );
+    case "employees":
+      return (
+        <svg {...common}>
+          <rect x="4" y="3" width="16" height="18" rx="2" />
+          <circle cx="12" cy="10" r="2.75" />
+          <path d="M7.5 18c.7-2.3 2.4-3.6 4.5-3.6s3.8 1.3 4.5 3.6" />
+          <path d="M10 3v2h4V3" />
+        </svg>
+      );
     case "audit":
       return (
         <svg {...common}>
@@ -150,14 +187,49 @@ function NavGlyph({ name }: { name: NavIcon }) {
 export function AdminShell({
   children,
   email,
+  access,
 }: {
   children: React.ReactNode;
   email?: string | null;
+  /** null: signed in without admin panel access. undefined: unknown. */
+  access?: AdminAccess | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [ready, setReady] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const links = linksFor(access);
+  const current = [...links].reverse().find((link) =>
+    link.href === "/admin" ? pathname === "/admin" : pathname.startsWith(link.href),
+  );
+  const allowed = access === undefined || (access !== null && canOpen(access, pathname));
+  // An employee without the dashboard lands on their first section instead.
+  const landing = !allowed && pathname === "/admin" ? links[0]?.href : undefined;
+
+  useEffect(() => {
+    if (landing) router.replace(landing);
+  }, [landing, router]);
+
+  // The phone menu closes on navigation and with Escape, and the page behind it doesn't scroll.
+  const [menuPath, setMenuPath] = useState(pathname);
+  if (menuPath !== pathname) {
+    setMenuPath(pathname);
+    setMenuOpen(false);
+  }
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setMenuOpen(false);
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [menuOpen]);
+
+  useTableLabels(mainRef);
 
   useEffect(() => {
     try {
@@ -193,11 +265,30 @@ export function AdminShell({
         "admin-shell",
         collapsed ? "sidebar-collapsed" : "sidebar-expanded",
         ready ? "sidebar-ready" : "",
+        menuOpen ? "menu-open" : "",
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <aside className="admin-sidebar" aria-label="Admin navigation">
+      <header className="mobile-topbar">
+        <button
+          type="button"
+          className="mobile-menu-button"
+          onClick={() => setMenuOpen(true)}
+          aria-expanded={menuOpen}
+          aria-controls="admin-sidebar"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          <span className="sr-only">Open menu</span>
+        </button>
+        <MealMateLogo size={28} />
+        <span className="mobile-topbar-title">{current?.label ?? "MealMate Admin"}</span>
+      </header>
+      <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} aria-hidden />
+
+      <aside id="admin-sidebar" className="admin-sidebar" aria-label="Admin navigation">
         <div className="sidebar-top">
           <div className="brand-block">
             <div className="brand-row">
@@ -209,6 +300,16 @@ export function AdminShell({
             </div>
           </div>
         </div>
+        <button
+          type="button"
+          className="mobile-menu-close"
+          onClick={() => setMenuOpen(false)}
+          aria-label="Close menu"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </button>
         <button
           type="button"
           className="sidebar-toggle"
@@ -260,6 +361,7 @@ export function AdminShell({
         <div className="sidebar-footer">
           <p className="muted sidebar-email" title={email ?? undefined}>
             {email}
+            {access ? <span className="sidebar-role">{access.superAdmin ? "Super admin" : "Employee"}</span> : null}
           </p>
           <button
             type="button"
@@ -289,9 +391,58 @@ export function AdminShell({
         </div>
       </aside>
 
-      <main className="admin-main">
-        <PageTransition>{children}</PageTransition>
+      <main className="admin-main" ref={mainRef}>
+        <PageTransition>
+          {allowed ? (
+            children
+          ) : landing ? null : (
+            <NoAccess hasSections={links.length > 0} />
+          )}
+        </PageTransition>
       </main>
     </div>
   );
+}
+
+function NoAccess({ hasSections }: { hasSections: boolean }) {
+  return (
+    <Panel>
+      <h1>No access</h1>
+      <p className="muted" style={{ marginBottom: 0 }}>
+        {hasSections
+          ? "This section isn't part of your access. Ask a super admin if you need it, then reload the page."
+          : "Your account has no sections yet. Ask a super admin to give you access, then reload the page."}
+      </p>
+    </Panel>
+  );
+}
+
+/** Matches header text of columns that read better on one line. */
+const NOWRAP = /^(created|updated|at|date|when|last sign-in|amount|total|price|refund|paid)$/i;
+
+/**
+ * Copies each table's column names onto its cells, so phones can show every row as a card of
+ * "label: value" lines (see `.table td::before`). Watches the page, since lists load after render.
+ */
+function useTableLabels(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const label = () => {
+      root.querySelectorAll<HTMLTableElement>("table.table").forEach((table) => {
+        const heads = Array.from(table.querySelectorAll("thead th"), (th) => th.textContent?.trim() ?? "");
+        table.querySelectorAll("tbody tr").forEach((row) => {
+          Array.from(row.children).forEach((cell, index) => {
+            const head = heads[index] ?? "";
+            if (cell.getAttribute("data-label") !== head) cell.setAttribute("data-label", head);
+            cell.classList.toggle("cell-nowrap", NOWRAP.test(head));
+          });
+        });
+      });
+    };
+    label();
+    const observer = new MutationObserver(label);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [ref]);
 }

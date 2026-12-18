@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { AppConfig } from "../../config.js";
-import { createRequireAuth, requireRoles } from "../../middleware/auth.js";
+import { loadAdminAccess, requireAdminSection as section, requireSuperAdmin } from "../../middleware/admin-access.js";
+import { createRequireAuth } from "../../middleware/auth.js";
 import { createDashboardRouter } from "./dashboard.js";
 import { createPartnersRouter } from "./partners.js";
 import { createCustomersRouter } from "./customers.js";
@@ -14,26 +15,29 @@ import { createDeliveriesRouter } from "./deliveries.js";
 import { createPaymentsRouter } from "./payments.js";
 import { createDocumentsRouter } from "./documents.js";
 import { createAppContentRouter } from "./app-content.js";
+import { createEmployeesRouter } from "./employees.js";
 
 export function createAdminRouter(config: AppConfig): Router {
   const router = Router();
   const requireAuth = createRequireAuth(config);
 
-  router.use(requireAuth, requireRoles("admin"));
+  // Super admins get every section; employees only the ones a super admin gave them.
+  router.use(requireAuth, loadAdminAccess);
 
-  router.use("/dashboard", createDashboardRouter());
-  router.use("/partners", createPartnersRouter(config));
-  router.use("/customers", createCustomersRouter());
-  router.use("/menus", createMenusRouter());
-  router.use("/orders", createOrdersRouter(config));
-  router.use("/service-config", createServiceConfigRouter());
-  router.use("/support", createSupportRouter());
-  router.use("/audit", createAuditRouter());
-  router.use("/refunds", createRefundsRouter(config));
-  router.use("/deliveries", createDeliveriesRouter());
-  router.use("/payments", createPaymentsRouter());
-  router.use("/documents", createDocumentsRouter(config));
-  router.use("/app-content", createAppContentRouter());
+  router.use("/dashboard", section("dashboard"), createDashboardRouter());
+  router.use("/partners", section("partners"), createPartnersRouter(config));
+  router.use("/documents", section("partners"), createDocumentsRouter(config));
+  router.use("/customers", section("customers"), createCustomersRouter());
+  router.use("/menus", section("menus"), createMenusRouter());
+  router.use("/orders", section("orders"), createOrdersRouter(config));
+  router.use("/service-config", section("service_config"), createServiceConfigRouter());
+  router.use("/support", section("support"), createSupportRouter());
+  router.use("/audit", section("audit"), createAuditRouter());
+  router.use("/refunds", section("refunds"), createRefundsRouter(config));
+  router.use("/deliveries", section("deliveries"), createDeliveriesRouter());
+  router.use("/payments", section("payments"), createPaymentsRouter());
+  router.use("/app-content", section("app_content"), createAppContentRouter());
+  router.use("/employees", requireSuperAdmin, createEmployeesRouter());
 
   return router;
 }

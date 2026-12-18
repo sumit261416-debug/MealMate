@@ -150,7 +150,7 @@ function LoginForm() {
             </div>
           </div>
           <h1 style={{ marginTop: "0.25rem" }}>Welcome back</h1>
-          <p className="muted login-desc">Sign in with your MealMate admin account.</p>
+          <p className="muted login-desc">Sign in with your MealMate admin or employee account.</p>
           {error ? <ErrorBanner message={error} shake /> : null}
 
           <div className="field" style={{ marginTop: "1rem" }}>

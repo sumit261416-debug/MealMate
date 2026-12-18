@@ -51,3 +51,18 @@ export function uploadDishPhoto(request: Request, itemId: string, photo: DishPho
 export function removeDishPhoto(request: Request, itemId: string) {
   return request<MenuItem>(`/menu/items/${itemId}/photo`, { method: 'DELETE' });
 }
+
+/** What the API's AI read from a dish photo. Suggestions only: nothing is saved. */
+export type DishPhotoDetails = {
+  name: string;
+  description: string | null;
+  isVeg: boolean | null;
+  allergens: string | null;
+  pricePaise: number | null;
+};
+
+export function readDishPhotoDetails(request: Request, photo: DishPhoto) {
+  const form = new FormData();
+  form.append('photo', filePart(photo));
+  return request<DishPhotoDetails>('/menu/items/photo-details', { method: 'POST', body: form });
+}

@@ -44,7 +44,8 @@ const CHECKOUT_AUDIENCE = "mealmate-checkout";
  * Expo Go links (exp://) only outside production.
  */
 export function isAllowedReturnUrl(url: string, config: AppConfig): boolean {
-  const schemes = config.NODE_ENV === "production" ? ["mealmate"] : ["mealmate", "exp", "exps"];
+  // mealmate-test: the test build of the app (APP_VARIANT=test), which talks to a laptop API.
+  const schemes = config.NODE_ENV === "production" ? ["mealmate"] : ["mealmate", "mealmate-test", "exp", "exps"];
   const match = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url);
   return !!match && schemes.includes(match[1].toLowerCase()) && url.length <= 300;
 }

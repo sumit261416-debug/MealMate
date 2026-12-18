@@ -14,7 +14,26 @@ datasource db {
 enum RoleName {
   customer
   kitchen_partner
+  /// A super admin: the whole admin panel, and the only role that can manage employees.
   admin
+  /// Admin panel staff: only the sections a super admin gave them (EmployeePermission).
+  employee
+}
+
+/// An admin panel section a super admin can give an employee. Each one covers that section's pages and API.
+enum AdminPermission {
+  dashboard
+  partners
+  customers
+  menus
+  orders
+  deliveries
+  refunds
+  payments
+  service_config
+  support
+  app_content
+  audit
 }
 
 enum PartnerStatus {
@@ -101,6 +120,7 @@ model User {
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   roles             UserRole[]
+  employeePermissions EmployeePermission[]
   addresses         CustomerAddress[]
   kitchenPartner    KitchenPartner?
   orders            Order[]            @relation("CustomerOrders")
@@ -146,6 +166,18 @@ model UserRole {
 
   @@unique([userId, role])
   @@map("user_roles")
+}
+
+/// A section of the admin panel an employee can use. Super admins need no rows here.
+model EmployeePermission {
+  userId     String          @map("user_id")
+  permission AdminPermission
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permission])
+  @@map("employee_permissions")
 }
 
 model CustomerAddress {

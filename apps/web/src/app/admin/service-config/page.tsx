@@ -117,13 +117,13 @@ export default function ServiceConfigPage() {
         description="Areas, meal cut-offs, and fee policy. Changes are audited."
       />
       {error ? <ErrorBanner message={error} /> : null}
-      {message ? <div className="empty-state">{message}</div> : null}
+      {message ? <div className="notice" role="status">{message}</div> : null}
       {!data ? (
         <EmptyState message="Loading configuration…" />
       ) : (
         <div className="detail-grid">
           <div className="panel">
-            <h2 style={{ marginTop: 0 }}>Service areas</h2>
+            <h2>Service areas</h2>
             <table className="table">
               <thead>
                 <tr>
@@ -142,7 +142,8 @@ export default function ServiceConfigPage() {
                 ))}
               </tbody>
             </table>
-            <form onSubmit={createArea} style={{ marginTop: "1rem" }}>
+            <form onSubmit={createArea} className="panel-section">
+              <h3>Add an area</h3>
               <div className="field">
                 <label htmlFor="areaName">New area name</label>
                 <input
@@ -170,78 +171,7 @@ export default function ServiceConfigPage() {
           </div>
 
           <div className="panel">
-            <h2 style={{ marginTop: 0 }}>Meal slots & cut-offs</h2>
-            {data.mealSlots.map((slot) => (
-              <form
-                key={slot.id}
-                className="panel"
-                style={{ marginBottom: "0.75rem", boxShadow: "none" }}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void saveSlot(slot.code, event.currentTarget);
-                }}
-              >
-                <strong>{slot.code}</strong>
-                <div className="field">
-                  <label>Display name</label>
-                  <input
-                    className="input"
-                    name="displayName"
-                    defaultValue={slot.displayName}
-                  />
-                </div>
-                <div className="toolbar">
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label>Cutoff hour</label>
-                    <input
-                      className="input"
-                      name="cutoffHour"
-                      type="number"
-                      min={0}
-                      max={23}
-                      defaultValue={slot.cutoffHour}
-                    />
-                  </div>
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label>Minute</label>
-                    <input
-                      className="input"
-                      name="cutoffMinute"
-                      type="number"
-                      min={0}
-                      max={59}
-                      defaultValue={slot.cutoffMinute}
-                    />
-                  </div>
-                </div>
-                <label>
-                  <input
-                    type="checkbox"
-                    name="cutoffPrevDay"
-                    defaultChecked={slot.cutoffPrevDay}
-                  />{" "}
-                  Cut-off previous day
-                </label>
-                <br />
-                <label>
-                  <input
-                    type="checkbox"
-                    name="isActive"
-                    defaultChecked={slot.isActive}
-                  />{" "}
-                  Active
-                </label>
-                <div style={{ marginTop: "0.75rem" }}>
-                  <button className="btn secondary" type="submit">
-                    Save slot
-                  </button>
-                </div>
-              </form>
-            ))}
-          </div>
-
-          <div className="panel">
-            <h2 style={{ marginTop: 0 }}>Fees & policy</h2>
+            <h2>Fees & policy</h2>
             <form onSubmit={savePolicy}>
               <div className="field">
                 <label>Cancellation cut-off (minutes)</label>
@@ -293,6 +223,80 @@ export default function ServiceConfigPage() {
               </button>
             </form>
           </div>
+          <div className="panel detail-wide">
+            <h2>Meal slots & cut-offs</h2>
+            <p className="muted" style={{ marginTop: "-0.5rem", marginBottom: "1rem" }}>
+              Customers can order a slot until its cut-off time (24-hour clock, India time).
+            </p>
+            <div className="slot-grid">
+            {data.mealSlots.map((slot) => (
+              <form
+                key={slot.id}
+                className="slot-card"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveSlot(slot.code, event.currentTarget);
+                }}
+              >
+                <strong className="slot-card-title">{slot.displayName}</strong>
+                <div className="field">
+                  <label>Display name</label>
+                  <input
+                    className="input"
+                    name="displayName"
+                    defaultValue={slot.displayName}
+                  />
+                </div>
+                <div className="field-pair">
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Cutoff hour</label>
+                    <input
+                      className="input"
+                      name="cutoffHour"
+                      type="number"
+                      min={0}
+                      max={23}
+                      defaultValue={slot.cutoffHour}
+                    />
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Minute</label>
+                    <input
+                      className="input"
+                      name="cutoffMinute"
+                      type="number"
+                      min={0}
+                      max={59}
+                      defaultValue={slot.cutoffMinute}
+                    />
+                  </div>
+                </div>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    name="cutoffPrevDay"
+                    defaultChecked={slot.cutoffPrevDay}
+                  />{" "}
+                  Cut-off previous day
+                </label>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    name="isActive"
+                    defaultChecked={slot.isActive}
+                  />{" "}
+                  Active
+                </label>
+                <div style={{ marginTop: "0.75rem" }}>
+                  <button className="btn secondary" type="submit">
+                    Save slot
+                  </button>
+                </div>
+              </form>
+            ))}
+            </div>
+          </div>
+
         </div>
       )}
     </div>

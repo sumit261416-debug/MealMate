@@ -6,10 +6,10 @@ import { prisma } from "./prisma.js";
 export const OTP_LENGTH = 6;
 export const OTP_TTL_MINUTES = 10;
 /** Wait between two codes for the same target. */
-export const OTP_RESEND_SECONDS = 60;
+export const OTP_RESEND_SECONDS = 30;
 const MAX_ATTEMPTS = 5;
 /** Codes per target per hour, so nobody can flood a phone or inbox. */
-const MAX_PER_HOUR = 5;
+const MAX_PER_HOUR = 10;
 /** Expired codes are kept this long, then removed. */
 const KEEP_MS = 24 * 60 * 60 * 1000;
 

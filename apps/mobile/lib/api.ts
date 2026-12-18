@@ -366,13 +366,18 @@ export function signOut() {
 }
 
 const GPS_WAIT_MS = 15_000;
+const GEOCODE_WAIT_MS = 10_000;
 const RECENT_FIX_MS = 10 * 60_000;
+const QUICK_FIX_MS = 2 * 60_000;
 
 /** Device GPS position, or null if location access is denied or no fix is available. */
 export async function devicePoint(): Promise<Point | null> {
   const { granted } = await Location.requestForegroundPermissionsAsync();
   if (!granted) return null;
   try {
+    // A fix from the last couple of minutes is good enough and instant, so the home screen opens fast.
+    const recent = await Location.getLastKnownPositionAsync({ maxAge: QUICK_FIX_MS, requiredAccuracy: 200 });
+    if (recent) return { latitude: recent.coords.latitude, longitude: recent.coords.longitude };
     // Indoors a fresh GPS fix can take minutes, so after a while settle for a recent known one.
     const fresh = Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), GPS_WAIT_MS));
@@ -387,10 +392,25 @@ export async function devicePoint(): Promise<Point | null> {
   }
 }
 
+/** Places a typed address on the map, or null if it can't be found there. */
+export async function findOnMap(address: string): Promise<Point | null> {
+  try {
+    // Android's geocoder only answers once location permission was asked for.
+    await Location.requestForegroundPermissionsAsync();
+    // Without a network the lookup can hang, so give up after a while rather than spin forever.
+    const timeout = new Promise<[]>((resolve) => setTimeout(() => resolve([]), GEOCODE_WAIT_MS));
+    const [match] = await Promise.race([Location.geocodeAsync(address), timeout]);
+    return match ? { latitude: match.latitude, longitude: match.longitude } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The area around a point, like "Sector 62, Noida", or null if the phone can't look it up. */
 export async function placeName(point: Point): Promise<string | null> {
   try {
-    const [place] = await Location.reverseGeocodeAsync(point);
+    const timeout = new Promise<[]>((resolve) => setTimeout(() => resolve([]), GEOCODE_WAIT_MS));
+    const [place] = await Promise.race([Location.reverseGeocodeAsync(point), timeout]);
     const parts = [place?.district ?? place?.subregion, place?.city].filter((part): part is string => Boolean(part));
     return [...new Set(parts)].join(', ') || null;
   } catch {
@@ -453,6 +473,9 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
   const response = await fetch(url, {
     ...options,
     headers,
+  }).catch(() => {
+    // No network, or the server can't be reached: fetch only says "fetch failed".
+    throw new ApiError('Can’t reach MealMate right now. Check your internet connection and try again.', 'NETWORK_ERROR');
   });
 
   const data = await response.json().catch(() => null);
@@ -481,6 +504,7 @@ export const CustomerService = {
   getKitchens: ({ latitude, longitude }: Point) =>
     apiFetch<KitchenSearch>(`/customer/kitchens?lat=${latitude}&lng=${longitude}`),
   getAddresses: () => apiFetch<CustomerAddress[]>('/customer/addresses'),
+  deleteAddress: (id: string) => apiFetch<{ success: true }>(`/customer/addresses/${id}`, { method: 'DELETE' }),
   createAddress: (payload: {
     label?: string;
     pgName?: string;

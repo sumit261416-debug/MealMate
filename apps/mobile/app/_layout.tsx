@@ -1,4 +1,4 @@
-import { colors, SheetProvider, themedHeaders, usePushNotifications, type PushData } from '@mealmate/ui';
+import { AnimatedSplash, colors, SheetProvider, themedHeaders, usePushNotifications, type PushData } from '@mealmate/ui';
 import { useFonts } from 'expo-font';
 import { Stack, router, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -31,20 +31,25 @@ export default function RootLayout() {
     if (error) throw error;
   }, [error]);
 
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
-
   if (!loaded) {
     return null;
   }
 
-  return <RootLayoutNav />;
+  return (
+    <>
+      <RootLayoutNav />
+      <AnimatedSplash
+        icon={require('../assets/images/splash-icon.png')}
+        background={colors.brandDark}
+        tagline="Home-cooked tiffins from kitchens near you"
+        onShown={() => SplashScreen.hideAsync()}
+      />
+    </>
+  );
 }
 
-const headers = themedHeaders(() => router.back());
+// A screen opened from a link or notification has nothing behind it, so close to the home tab.
+const headers = themedHeaders(() => (router.canGoBack() ? router.back() : router.replace('/')));
 
 /** A tapped notification opens its order or the support screen. */
 function openNotification(data: PushData) {

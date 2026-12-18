@@ -18,7 +18,7 @@ export function createPartnerRouter(config: AppConfig): Router {
 
   router.use("/dashboard", createPartnerDashboardRouter());
   router.use("/orders", createPartnerOrdersRouter());
-  router.use("/menu", createPartnerMenuRouter());
+  router.use("/menu", createPartnerMenuRouter(config));
   router.use("/subscriptions", createPartnerSubscriptionsRouter());
   router.use("/payouts", createPartnerPayoutsRouter());
   router.use("/profile", createPartnerProfileRouter());

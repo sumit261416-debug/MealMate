@@ -1,8 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { createContext, use, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef, Ref } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,6 +17,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Tap } from './motion';
 import { colors, radius, shadow } from './theme';
@@ -170,29 +173,225 @@ export function Button({
  * a software keyboard is up, so with a hardware keyboard (simulator, iPad) the caret would otherwise stay.
  * The tap catcher sits inside the scroll content: an ancestor that becomes the touch responder stops iOS scrolling.
  */
+type Reveal = (input: ComponentRef<typeof TextInput> | null) => void;
+/** Lets a Field inside a FormScrollView scroll itself above the keyboard when focused. */
+const RevealField = createContext<Reveal | null>(null);
+const GAP_ABOVE_KEYBOARD = 24;
+
+/**
+ * A scrolling form. Tapping outside a field closes the keyboard. On Android the app is drawn
+ * edge to edge, so the keyboard and the navigation bar cover the screen instead of shrinking
+ * it: this view adds room for them and scrolls the focused field into sight. (iOS screens
+ * pass `automaticallyAdjustKeyboardInsets`.)
+ */
 export function FormScrollView({
   children,
   contentContainerStyle,
+  ref,
+  onLayout,
+  onScroll,
   ...props
 }: ScrollViewProps & { ref?: Ref<ComponentRef<typeof ScrollView>> }) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  useImperativeHandle(ref, () => scroll.current!, []);
+  const { bottom: navBar } = useSafeAreaInsets();
+  const offset = useRef(0);
+  const frame = useRef({ top: 0, height: 0 });
+  const covered = useRef(0);
+  // How much of this view the keyboard covers.
+  const [keyboardCover, setKeyboardCover] = useState(0);
+
+  const reveal = useCallback<Reveal>((input) => {
+    const view = scroll.current;
+    const content = view?.getInnerViewRef();
+    if (!input || !view || !content) return;
+    input.measureLayout(content, (_x, y, _w, h) => {
+      const visible = frame.current.height - covered.current;
+      if (y + h + GAP_ABOVE_KEYBOARD > offset.current + visible) {
+        view.scrollTo({ y: y + h + GAP_ABOVE_KEYBOARD - visible, animated: true });
+      } else if (y - GAP_ABOVE_KEYBOARD < offset.current) {
+        view.scrollTo({ y: Math.max(0, y - GAP_ABOVE_KEYBOARD), animated: true });
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const shown = Keyboard.addListener('keyboardDidShow', (e) => {
+      scroll.current?.measureInWindow((_x, top, _w, height) => {
+        frame.current = { top, height };
+        covered.current = Math.max(0, top + height - e.endCoordinates.screenY);
+        setKeyboardCover(covered.current);
+        // Wait a frame for the added room before scrolling into it.
+        requestAnimationFrame(() => reveal(TextInput.State.currentlyFocusedInput() as ComponentRef<typeof TextInput>));
+      });
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      covered.current = 0;
+      setKeyboardCover(0);
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, [reveal]);
+
+  // The last field and button stay above the navigation bar too.
+  const room = Platform.OS === 'android' ? Math.max(keyboardCover, navBar) : 0;
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" {...props} contentContainerStyle={styles.grow}>
-      <Pressable accessible={false} onPress={Keyboard.dismiss} style={[styles.grow, contentContainerStyle]}>
-        {children}
-      </Pressable>
-    </ScrollView>
+    <RevealField value={Platform.OS === 'android' ? reveal : null}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        {...props}
+        ref={scroll}
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          offset.current = e.nativeEvent.contentOffset.y;
+          onScroll?.(e);
+        }}
+        onLayout={(e) => {
+          onLayout?.(e);
+          scroll.current?.measureInWindow((_x, top, _w, height) => {
+            frame.current = { top, height };
+          });
+        }}
+        contentContainerStyle={[styles.grow, room ? { paddingBottom: room } : null]}
+      >
+        <Pressable accessible={false} onPress={Keyboard.dismiss} style={[styles.grow, contentContainerStyle]}>
+          {children}
+        </Pressable>
+      </ScrollView>
+    </RevealField>
   );
 }
 
-export function Field({ label, style, ...input }: TextInputProps & { label?: string }) {
+/**
+ * A text field. `icon` adds a leading icon; a `secureTextEntry` field gets a show/hide button.
+ * The border turns brand green while it has focus.
+ */
+export function Field({
+  label,
+  icon,
+  style,
+  onFocus,
+  onBlur,
+  secureTextEntry,
+  ...input
+}: TextInputProps & { label?: string; icon?: IconName }) {
+  const reveal = use(RevealField);
+  const ref = useRef<ComponentRef<typeof TextInput>>(null);
+  const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(false);
+  const handlers = {
+    onFocus: (e: Parameters<NonNullable<TextInputProps['onFocus']>>[0]) => {
+      setFocused(true);
+      onFocus?.(e);
+      // When the keyboard is already open, moving to another field doesn't fire keyboardDidShow.
+      if (reveal) setTimeout(() => reveal(ref.current), 50);
+    },
+    onBlur: (e: Parameters<NonNullable<TextInputProps['onBlur']>>[0]) => {
+      setFocused(false);
+      onBlur?.(e);
+    },
+  };
+  const boxed = icon || secureTextEntry;
   return (
     <View style={styles.field}>
       {label && <Text style={styles.label}>{label}</Text>}
-      <TextInput
-        placeholderTextColor={colors.muted}
-        {...input}
-        style={[styles.input, input.multiline && styles.multiline, style]}
-      />
+      {boxed ? (
+        <View style={[styles.input, styles.inputRow, focused && styles.inputFocused]}>
+          {icon && <Ionicons name={icon} size={19} color={focused ? colors.brand : colors.muted} />}
+          <TextInput
+            ref={ref}
+            placeholderTextColor={colors.muted}
+            {...input}
+            {...handlers}
+            secureTextEntry={secureTextEntry && !shown}
+            style={[styles.inputInner, style]}
+          />
+          {secureTextEntry && (
+            <Pressable
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={shown ? 'Hide password' : 'Show password'}
+              onPress={() => setShown(!shown)}>
+              <Ionicons name={shown ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
+            </Pressable>
+          )}
+        </View>
+      ) : (
+        <TextInput
+          ref={ref}
+          placeholderTextColor={colors.muted}
+          {...input}
+          {...handlers}
+          style={[styles.input, input.multiline && styles.multiline, focused && styles.inputFocused, style]}
+        />
+      )}
+    </View>
+  );
+}
+
+/** An Indian mobile number: 10 digits, starting 6–9. */
+export const isIndianMobile = (digits: string) => /^[6-9]\d{9}$/.test(digits);
+
+/** Keeps only the 10-digit number, so a pasted "+91 98765-43210" or "098765 43210" still fits. */
+function toMobileDigits(text: string) {
+  const digits = text.replace(/\D/g, '');
+  if (digits.length > 10 && /^(91|0)/.test(digits)) return digits.slice(-10);
+  return digits.slice(0, 10);
+}
+
+/** An Indian mobile number field: a fixed +91, digits only, never more than 10. `value` is the 10 digits. */
+export function MobileField({
+  value,
+  onChangeText,
+  onBlur,
+  ...input
+}: Omit<TextInputProps, 'value' | 'onChangeText' | 'keyboardType' | 'maxLength'> & {
+  value: string;
+  onChangeText: (digits: string) => void;
+}) {
+  const [touched, setTouched] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const reveal = use(RevealField);
+  const ref = useRef<ComponentRef<typeof TextInput>>(null);
+  const problem =
+    value.length === 10 && !isIndianMobile(value)
+      ? 'Mobile numbers start with 6, 7, 8 or 9'
+      : touched && value.length > 0 && value.length < 10
+        ? `Enter all 10 digits (${10 - value.length} more)`
+        : undefined;
+  return (
+    <View style={styles.field}>
+      <View style={[styles.input, styles.mobileRow, focused && styles.inputFocused, problem && styles.inputError]}>
+        <Text style={styles.mobilePrefix}>+91</Text>
+        <View style={styles.mobileDivider} />
+        <TextInput
+          ref={ref}
+          placeholderTextColor={colors.muted}
+          placeholder="10-digit mobile number"
+          keyboardType="number-pad"
+          textContentType="telephoneNumber"
+          autoComplete="tel"
+          {...input}
+          value={value}
+          // A paste or autofill can bring +91 and spaces, so the length is limited here, not by maxLength.
+          onChangeText={(text) => onChangeText(toMobileDigits(text))}
+          onFocus={(e) => {
+            setFocused(true);
+            input.onFocus?.(e);
+            if (reveal) setTimeout(() => reveal(ref.current), 50);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            setTouched(true);
+            onBlur?.(e);
+          }}
+          style={styles.mobileInput}
+        />
+      </View>
+      {problem && <Text style={styles.fieldError}>{problem}</Text>}
     </View>
   );
 }
@@ -266,4 +465,13 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   multiline: { minHeight: 90, textAlignVertical: 'top' },
+  inputError: { borderColor: colors.danger },
+  inputFocused: { borderColor: colors.brand },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 0 },
+  inputInner: { flex: 1, paddingVertical: 13, fontSize: 16, color: colors.text },
+  fieldError: { fontSize: 12.5, fontWeight: '600', color: colors.danger },
+  mobileRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 0 },
+  mobilePrefix: { fontSize: 16, fontWeight: '700', color: colors.text },
+  mobileDivider: { width: 1, alignSelf: 'stretch', marginVertical: 12, marginHorizontal: 12, backgroundColor: colors.line },
+  mobileInput: { flex: 1, paddingVertical: 13, fontSize: 16, color: colors.text },
 });

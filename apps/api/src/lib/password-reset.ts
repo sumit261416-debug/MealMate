@@ -59,7 +59,7 @@ export async function requestPasswordReset(audience: ResetAudience, email: strin
     await sendCodeEmail({ to: email, code, purpose: "password_reset", app: audience, name: user.fullName });
   } catch (error) {
     console.error("Reset code email failed:", error);
-    await openResetTicket(audience, user, "The code could not be sent by email.");
+    await openResetTicket(audience, user, "The OTP could not be sent by email.");
   }
 }
 
@@ -73,8 +73,8 @@ async function openResetTicket(audience: ResetAudience, user: ResetUser, why: st
 
   const body =
     audience === "partner"
-      ? `${user.kitchenPartner!.businessName} forgot their partner app password. ${why} Open the kitchen under Partners, call the registered number to confirm it is them, then create a reset code.`
-      : `${user.fullName ?? user.email} forgot their customer app password. ${why} Search ${user.email} under Customers, call the registered number to confirm it is them, then create a reset code.`;
+      ? `${user.kitchenPartner!.businessName} forgot their partner app password. ${why} Open the kitchen under Partners, call the registered number to confirm it is them, then create a reset OTP.`
+      : `${user.fullName ?? user.email} forgot their customer app password. ${why} Search ${user.email} under Customers, call the registered number to confirm it is them, then create a reset OTP.`;
 
   await prisma.supportTicket.create({
     data: { requesterId: user.id, subject, body, priority: "high" },
@@ -85,7 +85,7 @@ async function openResetTicket(audience: ResetAudience, user: ResetUser, why: st
 export async function createResetCode(audience: ResetAudience, userId: string): Promise<string> {
   const user = await prisma.user.findFirst({ where: { ...RESETTABLE[audience], id: userId }, select: { id: true } });
   if (!user) {
-    throw new AppError(400, "This account's password cannot be reset with a code", "INVALID_STATE");
+    throw new AppError(400, "This account's password cannot be reset with an OTP", "INVALID_STATE");
   }
   return issueOtp("password_reset", userId, RESET_CODE_TTL_MINUTES);
 }
@@ -97,7 +97,7 @@ export async function resetPassword(
   code: string,
   password: string,
 ): Promise<string> {
-  const invalid = new AppError(400, "This code is wrong or has expired. Check it or ask for a new one.", "INVALID_RESET_CODE");
+  const invalid = new AppError(400, "This OTP is wrong or has expired. Check it or ask for a new one.", "INVALID_RESET_CODE");
 
   const user = await prisma.user.findFirst({ where: { ...RESETTABLE[audience], email }, select: { id: true } });
   if (!user) throw invalid;

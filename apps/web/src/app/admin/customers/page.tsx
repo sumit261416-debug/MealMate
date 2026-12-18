@@ -42,7 +42,7 @@ export default function CustomersPage() {
   async function createResetCode(customer: Customer) {
     if (
       !window.confirm(
-        `Call ${customer.phone ?? "the registered number"} first and confirm it is ${customer.fullName ?? "the customer"}. Create a password reset code now?`,
+        `Call ${customer.phone ?? "the registered number"} first and confirm it is ${customer.fullName ?? "the customer"}. Create a password reset OTP now?`,
       )
     ) {
       return;
@@ -56,7 +56,7 @@ export default function CustomersPage() {
       );
       setResetCode({ name: customer.fullName ?? customer.email ?? "the customer", ...result });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create a reset code");
+      setError(err instanceof Error ? err.message : "Could not create a reset OTP");
     } finally {
       setResetBusyId(null);
     }
@@ -72,7 +72,7 @@ export default function CustomersPage() {
       {resetCode ? (
         <div className="panel">
           <p style={{ margin: 0 }}>
-            Reset code for {resetCode.name}:{" "}
+            Reset OTP for {resetCode.name}:{" "}
             <strong style={{ letterSpacing: "0.1em" }}>{resetCode.code}</strong>
             <br />
             <span className="muted">
@@ -132,7 +132,7 @@ export default function CustomersPage() {
                         disabled={resetBusyId === customer.id}
                         onClick={() => void createResetCode(customer)}
                       >
-                        Reset code
+                        Reset OTP
                       </button>
                     ) : (
                       <span className="muted">Deleted</span>
@@ -142,8 +142,10 @@ export default function CustomersPage() {
               ))}
             </tbody>
           </table>
-          <p className="muted">Total: {data.total}</p>
-          <Pager page={page} total={data.total} onPage={setPage} />
+          <div className="list-footer">
+            <span className="muted">{data.total.toLocaleString("en-IN")} total</span>
+            <Pager page={page} total={data.total} onPage={setPage} />
+          </div>
         </div>
       )}
     </div>

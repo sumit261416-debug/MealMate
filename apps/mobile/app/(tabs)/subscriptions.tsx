@@ -15,14 +15,20 @@ import {
   CustomerAddress,
   CustomerService,
   Kitchen,
+  formatDistance,
   Subscription,
 } from '@/lib/api';
+import { getChosenArea, subscribeChosenArea } from '@/lib/area';
+import { useBackToAccount } from '@/lib/back-to-account';
 
 export default function SubscriptionsScreen() {
+  useBackToAccount();
   const alert = useSheet();
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [kitchens, setKitchens] = useState<Kitchen[]>([]);
-  const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
+  // Plans are delivered to one address: the one picked on the home screen, else the default.
+  const [planAddress, setPlanAddress] = useState<CustomerAddress>();
+  const [radiusMeters, setRadiusMeters] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [subscribing, setSubscribing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -34,11 +40,15 @@ export default function SubscriptionsScreen() {
         CustomerService.getSubscriptions().catch(() => []),
         CustomerService.getAddresses().catch(() => []),
       ]);
-      const point = addressPoint(addrList.find((a) => a.isDefault) ?? addrList[0]);
+      const pinned = addrList.filter((a) => addressPoint(a));
+      const address =
+        pinned.find((a) => a.id === getChosenArea()) ?? pinned.find((a) => a.isDefault) ?? pinned[0];
+      const point = addressPoint(address);
       const search = point ? await CustomerService.getKitchens(point).catch(() => null) : null;
       setSubscriptions(subs);
       setKitchens(search?.kitchens ?? []);
-      setAddresses(addrList);
+      setRadiusMeters(search?.radiusMeters);
+      setPlanAddress(address);
     } catch {
       // ignore
     } finally {
@@ -49,21 +59,28 @@ export default function SubscriptionsScreen() {
 
   useEffect(() => {
     loadData();
+    // Picking another place on the home screen changes which kitchens can deliver a plan.
+    return subscribeChosenArea(loadData);
   }, []);
 
   async function handleSubscribe(planType: 'weekly' | 'monthly') {
-    if (kitchens.length === 0 || addresses.length === 0) {
+    if (!planAddress) {
+      alert('Delivery address required', 'Save your PG / hostel address first, from the location picker on the Tiffins tab.');
+      return;
+    }
+    if (kitchens.length === 0) {
       alert(
-        'Delivery Address Required',
-        'Please make sure you have saved your PG address in your Profile tab.',
+        'No kitchen nearby',
+        `No home kitchen within ${formatDistance(radiusMeters ?? 1000)} of ${planAddress.pgName || 'this address'} offers plans yet.`,
       );
       return;
     }
 
     setSubscribing(true);
     try {
+      // The nearest kitchen to the plan's address.
       const partner = kitchens[0];
-      const address = addresses[0];
+      const address = planAddress;
 
       await CustomerService.createSubscription({
         partnerId: partner.id,
@@ -166,6 +183,16 @@ export default function SubscriptionsScreen() {
 
         {/* Subscription Plans to choose */}
         <Text style={styles.sectionTitle}>Choose a Tiffin Plan</Text>
+        <View style={styles.planFor}>
+          <Ionicons name={kitchens.length ? 'location' : 'alert-circle-outline'} size={16} color={kitchens.length ? colors.brand : colors.accent} />
+          <Text style={styles.planForText}>
+            {!planAddress
+              ? 'Save your PG / hostel address to see kitchens that can deliver a plan.'
+              : kitchens.length
+                ? `From ${kitchens[0].businessName} (${formatDistance(kitchens[0].distanceMeters)} away), delivered to ${planAddress.pgName || 'your address'}`
+                : `No kitchen within ${formatDistance(radiusMeters ?? 1000)} of ${planAddress.pgName || 'this address'} yet.`}
+          </Text>
+        </View>
 
         {/* 7-Day Weekly Plan */}
         <Animated.View entering={enter(1)} style={[styles.planCard, selectedPlan === 'weekly' && styles.planCardActive]}>
@@ -230,6 +257,19 @@ export default function SubscriptionsScreen() {
 }
 
 const styles = StyleSheet.create({
+  planFor: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginTop: -4,
+    marginBottom: 12,
+    padding: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  planForText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.text },
   safe: {
     flex: 1,
     backgroundColor: colors.bg,

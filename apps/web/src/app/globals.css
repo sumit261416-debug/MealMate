@@ -1707,86 +1707,6 @@ h2 {
 }
 
 @media (max-width: 900px) {
-  .admin-shell,
-  .admin-shell.sidebar-collapsed,
-  .admin-shell.sidebar-expanded {
-    --sidebar-w: 100%;
-    flex-direction: column;
-  }
-
-  .admin-sidebar,
-  .admin-shell.sidebar-collapsed .admin-sidebar {
-    position: sticky;
-    top: 0;
-    height: auto;
-    width: 100%;
-    z-index: 20;
-    padding: 1rem 0.85rem 0.85rem;
-    overflow: hidden;
-  }
-
-  .admin-sidebar nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    overflow: visible;
-  }
-
-  .sidebar-toggle {
-    display: none;
-  }
-
-  .admin-shell.sidebar-collapsed .brand-copy,
-  .admin-shell.sidebar-collapsed .nav-label,
-  .admin-shell.sidebar-collapsed .sidebar-email {
-    opacity: 1;
-    max-width: none;
-    transform: none;
-    pointer-events: auto;
-    height: auto;
-  }
-
-  .admin-shell.sidebar-collapsed .sidebar-top {
-    flex-direction: row;
-    align-items: center;
-  }
-
-  .admin-shell.sidebar-collapsed .brand-block {
-    flex: 1;
-  }
-
-  .admin-shell.sidebar-collapsed .brand-row {
-    justify-content: flex-start;
-    gap: 0.7rem;
-  }
-
-  .admin-shell.sidebar-collapsed .brand-logo {
-    width: 36px;
-    height: 36px;
-  }
-
-  .admin-shell.sidebar-collapsed .nav-link {
-    justify-content: flex-start;
-    padding: 0.7rem 0.85rem;
-    gap: 0.7rem;
-  }
-
-  .admin-shell.sidebar-collapsed .nav-link.active {
-    box-shadow: inset 3px 0 0 var(--accent);
-  }
-
-  .admin-shell.sidebar-collapsed .nav-link::after {
-    display: none;
-  }
-
-  .admin-shell.sidebar-collapsed .sidebar-logout {
-    width: 100%;
-    justify-content: flex-start;
-    gap: 0.55rem;
-  }
-
-  .admin-main {
-    padding: 1.25rem 1rem 2rem;
-  }
 
   .login-page {
     grid-template-columns: 1fr;
@@ -2149,5 +2069,863 @@ h2 {
 
   .dish-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
+
+/* ---------- Employees ---------- */
+
+.sidebar-role {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(232, 242, 236, 0.5);
+}
+
+.btn.btn-sm {
+  padding: 0.38rem 0.75rem;
+  font-size: 0.85rem;
+  border-radius: 10px;
+}
+
+.btn.danger-text {
+  color: var(--danger);
+}
+
+.form-grid {
+  display: grid;
+  gap: 0 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.input-with-action {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.input-with-action .btn {
+  flex-shrink: 0;
+  height: 40px;
+}
+
+.section-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1rem;
+  min-width: 0;
+}
+
+.section-fieldset legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.section-picker {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+}
+
+.section-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease;
+}
+
+.section-option:hover {
+  border-color: rgba(26, 122, 82, 0.3);
+}
+
+.section-option.is-on {
+  border-color: var(--brand);
+  background: rgba(26, 122, 82, 0.06);
+}
+
+.section-option input {
+  margin-top: 0.2rem;
+  accent-color: var(--brand);
+}
+
+.section-option strong {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.section-option span span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.badge-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.edit-password {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+/* =====================================================================
+   Design refresh: one calm system for every admin page.
+   Later rules here deliberately override the earlier ones above.
+   ===================================================================== */
+
+:root {
+  --surface: #ffffff;
+  --surface-muted: #f5f8f6;
+  --line: rgba(22, 48, 34, 0.09);
+  --line-strong: rgba(22, 48, 34, 0.17);
+  --shadow: 0 1px 2px rgba(11, 42, 28, 0.04), 0 6px 18px rgba(11, 42, 28, 0.05);
+  --shadow-hover: 0 1px 2px rgba(11, 42, 28, 0.05), 0 10px 26px rgba(11, 42, 28, 0.08);
+  --radius: 16px;
+}
+
+/* ---------- Layout ---------- */
+
+.admin-main {
+  padding: 1.75rem clamp(1.25rem, 2.4vw, 2.5rem) 3rem;
+}
+
+.page-header {
+  align-items: flex-end;
+  margin-bottom: 1.35rem;
+}
+
+.page-header h1 {
+  font-size: clamp(1.45rem, 1.1rem + 1vw, 1.95rem);
+  line-height: 1.15;
+}
+
+.page-header .muted {
+  max-width: 72ch;
+  font-size: 0.93rem;
+}
+
+.page-actions {
+  justify-content: flex-end;
+}
+
+/* Cards share width evenly and wrap, so a page never shows a lone narrow card beside a gap. */
+.detail-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.detail-grid > * {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.detail-grid > .detail-wide {
+  flex-basis: 100%;
+}
+
+/* ---------- Surfaces ---------- */
+
+.panel,
+.stat-card {
+  background: var(--surface);
+  backdrop-filter: none;
+  box-shadow: var(--shadow);
+}
+
+.panel {
+  padding: 1.25rem;
+}
+
+.panel:hover {
+  box-shadow: var(--shadow);
+}
+
+.panel h2 {
+  margin: 0 0 0.9rem;
+  font-size: 1.08rem;
+}
+
+.panel h3 {
+  font-family: var(--font-body);
+  letter-spacing: 0;
+  font-weight: 650;
+}
+
+.panel p {
+  line-height: 1.5;
+}
+
+.empty-state {
+  background: var(--surface);
+  color: var(--muted);
+  text-align: center;
+  padding: 1.6rem 1.25rem;
+}
+
+.error-banner {
+  background: #fff5f4;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  box-shadow: 0 1px 2px rgba(11, 42, 28, 0.14), 0 4px 10px rgba(26, 122, 82, 0.16);
+}
+
+.btn:hover:not(:disabled) {
+  box-shadow: 0 1px 2px rgba(11, 42, 28, 0.14), 0 6px 14px rgba(26, 122, 82, 0.22);
+}
+
+.btn.secondary {
+  background: var(--surface);
+  border-color: var(--line-strong);
+  box-shadow: 0 1px 2px rgba(11, 42, 28, 0.05);
+}
+
+.btn.secondary:hover:not(:disabled) {
+  background: var(--surface-muted);
+  border-color: rgba(26, 122, 82, 0.35);
+  box-shadow: 0 1px 2px rgba(11, 42, 28, 0.06);
+}
+
+.btn.danger {
+  box-shadow: 0 1px 2px rgba(11, 42, 28, 0.14), 0 4px 10px rgba(180, 35, 24, 0.16);
+}
+
+/* Ghost buttons were made for the dark sidebar; on light pages they need an outline. */
+.admin-main .btn.ghost {
+  color: var(--brand-strong);
+  border-color: var(--line-strong);
+  background: transparent;
+}
+
+.admin-main .btn.ghost:hover:not(:disabled) {
+  background: rgba(26, 122, 82, 0.06);
+}
+
+.btn.btn-sm,
+.table .btn {
+  padding: 0.38rem 0.72rem;
+  font-size: 0.82rem;
+  border-radius: 9px;
+}
+
+.table .btn {
+  box-shadow: none;
+}
+
+.table .btn:hover:not(:disabled) {
+  transform: none;
+}
+
+.row-actions {
+  align-items: center;
+}
+
+/* ---------- Badges ---------- */
+
+.badge {
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.22rem 0.6rem 0.22rem 0.5rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.badge.tone-neutral {
+  background: #eef2ef;
+  color: #3f5247;
+}
+
+/* ---------- Forms ---------- */
+
+.field label {
+  font-size: 0.84rem;
+  font-weight: 560;
+  color: #3f5247;
+}
+
+.input,
+.select,
+.textarea {
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+
+/* ---------- Tables ---------- */
+
+.table {
+  font-variant-numeric: tabular-nums;
+}
+
+.table th {
+  background: var(--surface-muted);
+  padding: 0.65rem 0.75rem;
+  font-size: 0.7rem;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+
+.table th:first-child {
+  border-top-left-radius: 10px;
+  border-bottom-left-radius: 10px;
+}
+
+.table th:last-child {
+  border-top-right-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
+.table thead th {
+  border-bottom: 0;
+}
+
+.table td {
+  padding: 0.85rem 0.75rem;
+  font-size: 0.92rem;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* Dates and amounts stay on one line where there is room; tablets let them wrap instead of clipping. */
+@media (min-width: 1101px) {
+  .table td.cell-nowrap {
+    white-space: nowrap;
+  }
+}
+
+.table a:not(.btn) {
+  color: var(--brand-strong);
+  font-weight: 560;
+}
+
+.table a:not(.btn):hover {
+  text-decoration: underline;
+}
+
+/* ---------- List chrome ---------- */
+
+.list-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+.list-footer .muted {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pager-status {
+  font-size: 0.86rem;
+  color: var(--muted);
+  white-space: nowrap;
+  padding: 0 0.25rem;
+}
+
+/* ---------- Label / value lists ---------- */
+
+.kv {
+  margin: 0;
+  display: grid;
+}
+
+.kv-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 36%) minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.kv-row:last-child {
+  border-bottom: 0;
+}
+
+.kv dt {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.kv dd {
+  margin: 0;
+  font-weight: 520;
+  overflow-wrap: anywhere;
+}
+
+.kv dd a {
+  color: var(--brand-strong);
+}
+
+.panel-section {
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.panel-section h3 {
+  margin: 0 0 0.6rem;
+  font-size: 0.95rem;
+}
+
+.panel-section .muted:first-of-type {
+  margin-top: 0;
+}
+
+/* ---------- Phone shell: top bar and slide-in menu ---------- */
+
+.mobile-topbar,
+.mobile-menu-close,
+.sidebar-backdrop {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .admin-shell {
+    flex-direction: column;
+  }
+
+  .mobile-topbar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.6rem 1rem;
+    background: linear-gradient(120deg, #0d3322, var(--brand-ink));
+    color: #e8f2ec;
+    box-shadow: 0 4px 18px rgba(7, 26, 18, 0.22);
+  }
+
+  .mobile-menu-button,
+  .mobile-menu-close {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.06);
+    color: inherit;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .mobile-topbar-title {
+    font-family: var(--font-display);
+    font-size: 1.08rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .admin-sidebar,
+  .admin-shell.sidebar-collapsed .admin-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(84vw, 300px);
+    height: 100dvh;
+    padding: 1.1rem 0.85rem 1rem;
+    overflow: hidden;
+    animation: none;
+    transform: translateX(-105%);
+    transition: transform 0.3s var(--ease-out);
+  }
+
+  .admin-shell.menu-open .admin-sidebar {
+    transform: none;
+    box-shadow: 0 0 60px rgba(0, 0, 0, 0.35);
+  }
+
+  .mobile-menu-close {
+    position: absolute;
+    top: 1.05rem;
+    right: 0.85rem;
+    z-index: 5;
+    width: 36px;
+    height: 36px;
+    color: #e8f2ec;
+  }
+
+  .sidebar-toggle {
+    display: none;
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    background: rgba(7, 26, 18, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+  }
+
+  .admin-shell.menu-open .sidebar-backdrop {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* The desktop "collapsed" choice doesn't apply to the phone menu. */
+  .admin-shell.sidebar-collapsed .brand-copy,
+  .admin-shell.sidebar-collapsed .nav-label,
+  .admin-shell.sidebar-collapsed .sidebar-email {
+    opacity: 1;
+    max-width: 220px;
+    transform: none;
+    pointer-events: auto;
+    height: auto;
+  }
+
+  .admin-shell.sidebar-collapsed .sidebar-top {
+    justify-content: flex-start;
+    padding-right: 2.6rem;
+  }
+
+  .admin-shell.sidebar-collapsed .brand-block {
+    flex: 1;
+    justify-content: flex-start;
+  }
+
+  .admin-shell.sidebar-collapsed .brand-row {
+    justify-content: flex-start;
+    gap: 0.7rem;
+  }
+
+  .nav-link,
+  .admin-shell.sidebar-collapsed .nav-link {
+    justify-content: flex-start;
+    padding: 0.58rem 0.85rem;
+    gap: 0.7rem;
+  }
+
+  .admin-shell.sidebar-collapsed .nav-link.active {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
+  .admin-shell.sidebar-collapsed .nav-link::after {
+    display: none;
+  }
+
+  .admin-shell.sidebar-collapsed .sidebar-footer {
+    justify-items: stretch;
+  }
+
+  .admin-shell.sidebar-collapsed .sidebar-logout {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0.55rem;
+  }
+
+  .admin-main,
+  .admin-shell.sidebar-collapsed .admin-main {
+    padding: 1.15rem 1rem 2.5rem;
+  }
+}
+
+/* ---------- Phones: stacked header, full-width filters, tables as cards ---------- */
+
+@media (max-width: 640px) {
+  .page-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.85rem;
+  }
+
+  .page-actions {
+    justify-content: flex-start;
+  }
+
+  .page-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .toolbar .input,
+  .toolbar .select {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+  }
+
+  .toolbar .btn {
+    flex: 1 1 auto;
+  }
+
+  .panel {
+    padding: 1rem;
+  }
+
+  .input-with-action {
+    flex-wrap: wrap;
+  }
+
+  .input-with-action .input {
+    flex: 1 1 100%;
+  }
+
+  .input-with-action .btn {
+    flex: 1 1 auto;
+  }
+
+  .list-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pager {
+    justify-content: space-between;
+  }
+
+  .kv-row {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
+
+  .login-hero {
+    min-height: 0;
+    padding: 1.25rem 1.25rem 1rem;
+  }
+
+  .login-hero-copy,
+  .login-hero-points {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+    width: 100%;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .table tbody tr {
+    padding: 0.8rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .table tbody tr:first-child {
+    padding-top: 0.2rem;
+  }
+
+  .table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table tbody tr:hover {
+    background: none;
+  }
+
+  /* Label in a fixed left gutter; whatever the cell holds flows on the right as one block. */
+  .table td {
+    position: relative;
+    min-height: 1.6rem;
+    padding: 0.3rem 0 0.3rem 7.25rem;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .table td::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    top: 0.32rem;
+    width: 6.75rem;
+    line-height: 1.3;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding-top: 0.2rem;
+  }
+
+  .table td[data-label=""] {
+    padding-left: 0;
+  }
+
+  .table td[data-label=""]::before {
+    display: none;
+  }
+
+  .table td.cell-nowrap {
+    white-space: normal;
+  }
+
+  .table td .row-actions {
+    padding-top: 0.15rem;
+  }
+
+  .table td:empty,
+  .table td:has(> .row-actions:empty) {
+    display: none;
+  }
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.panel-head h2 {
+  margin: 0;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.slot-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.slot-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1rem;
+  background: var(--surface-muted);
+}
+
+.slot-card-title {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  margin-bottom: 0.75rem;
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  padding: 0.2rem 0;
+  cursor: pointer;
+}
+
+.check-row input {
+  accent-color: var(--brand);
+  width: 16px;
+  height: 16px;
+}
+
+.notice {
+  padding: 0.85rem 1.1rem;
+  margin-bottom: 1rem;
+  border-radius: 12px;
+  border: 1px solid rgba(26, 122, 82, 0.25);
+  background: #effaf4;
+  color: var(--brand-strong);
+  font-weight: 520;
+}
+
+.menu-block + .menu-block {
+  margin-top: 1.5rem;
+}
+
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.audit-meta {
+  display: block;
+  max-width: 34ch;
+  color: #3f5247;
+}
+
+@media (max-width: 760px) {
+  .audit-meta {
+    max-width: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .stat-value {
+    font-size: 1.3rem;
+  }
+
+  .stat-grid {
+    gap: 0.75rem;
   }
 }

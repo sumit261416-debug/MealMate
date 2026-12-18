@@ -49,9 +49,9 @@ export function SignupCodeField({
   return (
     <>
       <Text style={styles.hint}>
-        We sent a {CODE_LENGTH}-digit code to {email}. Enter it to finish. Can't find it? Check Spam.
+        We sent a {CODE_LENGTH}-digit OTP to {email}. Enter it to finish. Can't find it? Check Spam.
       </Text>
-      <CodeField label="Code from email" value={value} onChangeText={onChangeText} onSubmitEditing={onSubmitEditing} />
+      <CodeField label="OTP from email" value={value} onChangeText={onChangeText} onSubmitEditing={onSubmitEditing} />
     </>
   );
 }

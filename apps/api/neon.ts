@@ -91,9 +91,13 @@ const PAYMENTS = Object.fromEntries(
 /** Only needed once "Enhanced security for push notifications" is turned on in the Expo dashboard. */
 const PUSH = { EXPO_ACCESS_TOKEN: optional("EXPO_ACCESS_TOKEN") };
 
+/** Gemini reads dish photos for partners (free tier). Without a key, the AI Gateway below is used. */
+const DISH_PHOTOS = { GEMINI_API_KEY: optional("GEMINI_API_KEY"), GEMINI_MODEL: optional("GEMINI_MODEL") };
+
 export default defineConfig({
   // Declare your Neon services here
   auth: false,
+  aiGateway: true, // Reads dish photos when there is no GEMINI_API_KEY; needs prepaid credits.
   buckets: {
     documents: {}, // Kitchen partners' licences and ID proofs. Private.
     downloads: { access: "public_read" }, // App files (APK) that anyone with the link can download.
@@ -111,6 +115,7 @@ export default defineConfig({
         ...MESSAGING,
         ...PAYMENTS,
         ...PUSH,
+        ...DISH_PHOTOS,
       },
     },
     admin: { name: "Admin panel", source: "./functions/admin.ts", bundler: bundleAdmin, env: { PANEL_SECRET } },

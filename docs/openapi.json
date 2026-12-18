@@ -3,7 +3,7 @@
   "info": {
     "title": "MealMate API",
     "version": "1.0.0",
-    "description": "API behind the MealMate customer app, kitchen partner app and admin panel.\n\n**Signing in:** call `POST /v1/auth/login` and send its `accessToken` with each request as `Authorization: Bearer <accessToken>`. The same token works for every endpoint your role can use.\n\n**Roles:** `/v1/admin` needs an admin and `/v1/partner` a kitchen partner. `/v1/customer` needs a customer; admins can use it too, except to delete an account.\n\n**Money** is in paise: 9900 means ₹99. **Dates** are ISO 8601 in UTC.\n\n**Errors** look like `{ \"error\": \"Order not found\", \"code\": \"NOT_FOUND\" }`. Check `code` in your app; `error` is text you can show people."
+    "description": "API behind the MealMate customer app, kitchen partner app and admin panel.\n\n**Signing in:** call `POST /v1/auth/login` and send its `accessToken` with each request as `Authorization: Bearer <accessToken>`. The same token works for every endpoint your role can use.\n\n**Roles:** `/v1/admin` needs a super admin (the `admin` role) or an employee. An employee can use only the sections a super admin gave them (`adminAccess` in `GET /v1/auth/me`); `/v1/admin/employees` is for super admins only. `/v1/partner` needs a kitchen partner. `/v1/customer` needs a customer; admins can use it too, except to delete an account.\n\n**Money** is in paise: 9900 means ₹99. **Dates** are ISO 8601 in UTC.\n\n**Errors** look like `{ \"error\": \"Order not found\", \"code\": \"NOT_FOUND\" }`. Check `code` in your app; `error` is text you can show people."
   },
   "servers": [
     {
@@ -46,6 +46,9 @@
     },
     {
       "name": "Admin: overview"
+    },
+    {
+      "name": "Admin: employees"
     },
     {
       "name": "Admin: partners"
@@ -282,8 +285,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Email a sign-up code (customer)",
-        "description": "Checks the details, then emails a 6-digit code to the address. Send it as `code` to `POST /v1/auth/customer/signup`. `codeSent: false` means codes are off and no code is needed.",
+        "summary": "Email a sign-up OTP (customer)",
+        "description": "Checks the details, then emails a 6-digit OTP to the address. Send it as `code` to `POST /v1/auth/customer/signup`. `codeSent: false` means OTPs are off and no OTP is needed.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -305,7 +308,7 @@
                   },
                   "phone": {
                     "type": "string",
-                    "pattern": "^\\+?\\d{10,13}$"
+                    "pattern": "^(?:\\+?91|0)?[\\s-]*[6-9](?:[\\s-]*\\d){9}$"
                   },
                   "password": {
                     "type": "string",
@@ -377,7 +380,7 @@
             }
           },
           "429": {
-            "description": "`OTP_COOLDOWN`: a code went out under a minute ago, or 5 in the last hour; `RATE_LIMITED`: 10 requests per 15 minutes",
+            "description": "`OTP_COOLDOWN`: an OTP went out under 30 seconds ago, or 10 in the last hour; `RATE_LIMITED`: 20 requests per 15 minutes",
             "content": {
               "application/json": {
                 "schema": {
@@ -427,7 +430,7 @@
                   },
                   "phone": {
                     "type": "string",
-                    "pattern": "^\\+?\\d{10,13}$"
+                    "pattern": "^(?:\\+?91|0)?[\\s-]*[6-9](?:[\\s-]*\\d){9}$"
                   },
                   "password": {
                     "type": "string",
@@ -554,8 +557,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Email a sign-up code (kitchen partner)",
-        "description": "Same as the customer version, with the kitchen's `businessName`. Send the code to `POST /v1/auth/partner/signup`.",
+        "summary": "Email a sign-up OTP (kitchen partner)",
+        "description": "Same as the customer version, with the kitchen's `businessName`. Send the OTP to `POST /v1/auth/partner/signup`.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -577,7 +580,7 @@
                   },
                   "phone": {
                     "type": "string",
-                    "pattern": "^\\+?\\d{10,13}$"
+                    "pattern": "^(?:\\+?91|0)?[\\s-]*[6-9](?:[\\s-]*\\d){9}$"
                   },
                   "password": {
                     "type": "string",
@@ -656,7 +659,7 @@
             }
           },
           "429": {
-            "description": "`OTP_COOLDOWN`, `RATE_LIMITED`: 10 requests per 15 minutes",
+            "description": "`OTP_COOLDOWN`, `RATE_LIMITED`: 20 requests per 15 minutes",
             "content": {
               "application/json": {
                 "schema": {
@@ -706,7 +709,7 @@
                   },
                   "phone": {
                     "type": "string",
-                    "pattern": "^\\+?\\d{10,13}$"
+                    "pattern": "^(?:\\+?91|0)?[\\s-]*[6-9](?:[\\s-]*\\d){9}$"
                   },
                   "password": {
                     "type": "string",
@@ -840,8 +843,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Ask for a password reset code (kitchen partner)",
-        "description": "Emails a 6-digit code to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with a code. The answer is the same whether or not the email has an account.",
+        "summary": "Ask for a password reset OTP (kitchen partner)",
+        "description": "Emails a 6-digit OTP to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with an OTP. The answer is the same whether or not the email has an account.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -922,8 +925,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Set a new password with a reset code (kitchen partner)",
-        "description": "Takes the code from the email (10 minutes) or one an admin read out (30 minutes). A code works once, for 5 attempts, and only the newest code works. Every existing session is signed out.",
+        "summary": "Set a new password with a reset OTP (kitchen partner)",
+        "description": "Takes the OTP from the email (10 minutes) or one an admin read out (30 minutes). An OTP works once, for 5 attempts, and only the newest OTP works. Every existing session is signed out.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -1009,8 +1012,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Ask for a password reset code (customer)",
-        "description": "Emails a 6-digit code to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with a code. The answer is the same whether or not the email has an account.",
+        "summary": "Ask for a password reset OTP (customer)",
+        "description": "Emails a 6-digit OTP to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with an OTP. The answer is the same whether or not the email has an account.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -1091,8 +1094,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Set a new password with a reset code (customer)",
-        "description": "Takes the code from the email (10 minutes) or one an admin read out (30 minutes). A code works once, for 5 attempts, and only the newest code works. Every existing session is signed out.",
+        "summary": "Set a new password with a reset OTP (customer)",
+        "description": "Takes the OTP from the email (10 minutes) or one an admin read out (30 minutes). An OTP works once, for 5 attempts, and only the newest OTP works. Every existing session is signed out.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -1235,7 +1238,8 @@
                       "type": "object",
                       "required": [
                         "roles",
-                        "partner"
+                        "partner",
+                        "adminAccess"
                       ],
                       "properties": {
                         "roles": {
@@ -1264,6 +1268,32 @@
                                   "$ref": "#/components/schemas/PartnerStatus"
                                 }
                               }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "adminAccess": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "required": [
+                                "superAdmin",
+                                "permissions"
+                              ],
+                              "properties": {
+                                "superAdmin": {
+                                  "type": "boolean"
+                                },
+                                "permissions": {
+                                  "type": "array",
+                                  "items": {
+                                    "$ref": "#/components/schemas/AdminPermission"
+                                  }
+                                }
+                              },
+                              "description": "What the admin panel shows. A super admin has every section; an employee only the ones a super admin gave them. Null for other accounts."
                             },
                             {
                               "type": "null"
@@ -2849,7 +2879,7 @@
             }
           },
           "400": {
-            "description": "`VALIDATION_ERROR`, `INVALID_RETURN_URL`: only `mealmate://` links (and `exp://` outside production)",
+            "description": "`VALIDATION_ERROR`, `INVALID_RETURN_URL`: only `mealmate://` links (and `mealmate-test://` or `exp://` outside production)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6059,6 +6089,172 @@
         }
       }
     },
+    "/v1/partner/menu/items/photo-details": {
+      "post": {
+        "tags": [
+          "Partner: menu"
+        ],
+        "summary": "Suggest a new dish's details from its photo",
+        "description": "An AI model (Gemini with `GEMINI_API_KEY`, else the Neon AI Gateway) reads the photo and suggests what the partner would otherwise type. Nothing is saved: the app fills the empty fields and the partner checks them. The photo's metadata is removed before it is sent. 30 photos an hour per kitchen.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "description",
+                    "isVeg",
+                    "allergens",
+                    "pricePaise"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "isVeg": {
+                      "anyOf": [
+                        {
+                          "type": "boolean",
+                          "description": "Null when the photo doesn't show it"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "allergens": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "Comma-separated, e.g. `Dairy, Gluten`"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "pricePaise": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "description": "A suggested price, ₹1 – ₹2000"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_PHOTO`: not a JPG or PNG, too big, or unreadable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`, `NO_PARTNER_PROFILE`, `ACCOUNT_SUSPENDED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`NOT_A_DISH`: the photo doesn't show food",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: 30 photos read this hour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`PHOTO_NOT_READ`: the AI service failed or answered nonsense",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`PHOTO_FILL_UNAVAILABLE`: no AI service is set up, or it refused (no credits, quota used up)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "photo"
+                ],
+                "properties": {
+                  "photo": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/partner/menu/items/{id}/photo": {
       "put": {
         "tags": [
@@ -6733,6 +6929,671 @@
           },
           "403": {
             "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/employees": {
+      "get": {
+        "tags": [
+          "Admin: employees"
+        ],
+        "summary": "List employees",
+        "description": "Super admins only, like every employees endpoint. Newest first.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "email",
+                          "fullName",
+                          "phone",
+                          "isActive",
+                          "createdAt"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "fullName": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "phone": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "isActive": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "permissions",
+                          "lastSignInAt"
+                        ],
+                        "properties": {
+                          "permissions": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/AdminPermission"
+                            },
+                            "description": "The admin sections this employee can use"
+                          },
+                          "lastSignInAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin: employees"
+        ],
+        "summary": "Add an employee",
+        "description": "They sign in to the admin panel with this email and password and see only the sections in `permissions`.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fullName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 100
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "format": "email"
+                  },
+                  "phone": {
+                    "type": "string",
+                    "pattern": "^\\+?\\d{10,13}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 200
+                  },
+                  "permissions": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "dashboard",
+                        "partners",
+                        "customers",
+                        "menus",
+                        "orders",
+                        "deliveries",
+                        "refunds",
+                        "payments",
+                        "service_config",
+                        "support",
+                        "app_content",
+                        "audit"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "fullName",
+                  "email",
+                  "password",
+                  "permissions"
+                ]
+              },
+              "example": {
+                "fullName": "Ravi Kumar",
+                "email": "ravi@example.com",
+                "phone": "+919876543210",
+                "password": "at-least-10-characters",
+                "permissions": [
+                  "orders",
+                  "deliveries",
+                  "support"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "email",
+                        "fullName",
+                        "phone",
+                        "isActive",
+                        "createdAt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "email": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "fullName": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "phone": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isActive": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "permissions",
+                        "lastSignInAt"
+                      ],
+                      "properties": {
+                        "permissions": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AdminPermission"
+                          },
+                          "description": "The admin sections this employee can use"
+                        },
+                        "lastSignInAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ACCOUNT_EXISTS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/employees/{id}": {
+      "patch": {
+        "tags": [
+          "Admin: employees"
+        ],
+        "summary": "Change an employee's details, sections or status",
+        "description": "Send only what changes; `permissions` replaces the whole list. Applies from the employee's next request. `isActive: false` signs them out everywhere and stops sign-in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fullName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 100
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "format": "email"
+                  },
+                  "phone": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^\\+?\\d{10,13}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "permissions": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "dashboard",
+                        "partners",
+                        "customers",
+                        "menus",
+                        "orders",
+                        "deliveries",
+                        "refunds",
+                        "payments",
+                        "service_config",
+                        "support",
+                        "app_content",
+                        "audit"
+                      ]
+                    }
+                  },
+                  "isActive": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "example": {
+                "permissions": [
+                  "orders",
+                  "deliveries",
+                  "support",
+                  "refunds"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "email",
+                        "fullName",
+                        "phone",
+                        "isActive",
+                        "createdAt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "email": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "fullName": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "phone": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isActive": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "permissions",
+                        "lastSignInAt"
+                      ],
+                      "properties": {
+                        "permissions": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AdminPermission"
+                          },
+                          "description": "The admin sections this employee can use"
+                        },
+                        "lastSignInAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ACCOUNT_EXISTS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/employees/{id}/password": {
+      "post": {
+        "tags": [
+          "Admin: employees"
+        ],
+        "summary": "Set an employee's password",
+        "description": "Signs them out everywhere. Give them the new password in person.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              },
+              "example": {
+                "password": "a-new-strong-password"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`",
             "content": {
               "application/json": {
                 "schema": {
@@ -7428,7 +8289,7 @@
         "tags": [
           "Admin: partners"
         ],
-        "summary": "Create a password reset code for a kitchen",
+        "summary": "Create a password reset OTP for a kitchen",
         "description": "Shown once. Call the registered number and confirm it is the owner before reading it out.",
         "parameters": [
           {
@@ -7848,7 +8709,7 @@
         "tags": [
           "Admin: customers"
         ],
-        "summary": "Create a password reset code for a customer",
+        "summary": "Create a password reset OTP for a customer",
         "description": "Shown once. Call the registered number and confirm it is the customer before reading it out.",
         "parameters": [
           {
@@ -12871,7 +13732,25 @@
         "enum": [
           "customer",
           "kitchen_partner",
-          "admin"
+          "admin",
+          "employee"
+        ]
+      },
+      "AdminPermission": {
+        "type": "string",
+        "enum": [
+          "dashboard",
+          "partners",
+          "customers",
+          "menus",
+          "orders",
+          "deliveries",
+          "refunds",
+          "payments",
+          "service_config",
+          "support",
+          "app_content",
+          "audit"
         ]
       },
       "PartnerStatus": {

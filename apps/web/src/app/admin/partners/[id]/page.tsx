@@ -8,6 +8,8 @@ import { formatInrFromPaise } from "@/lib/format";
 import { DishPhoto } from "@/components/DishPhoto";
 import {
   Badge,
+  humanize,
+  KeyValue,
   EmptyState,
   ErrorBanner,
   PageHeader,
@@ -100,7 +102,7 @@ export default function PartnerDetailPage() {
   async function createResetCode() {
     if (
       !window.confirm(
-        `Call ${data?.user.phone ?? "the registered number"} first and confirm it is the owner. Create a password reset code now?`,
+        `Call ${data?.user.phone ?? "the registered number"} first and confirm it is the owner. Create a password reset OTP now?`,
       )
     ) {
       return;
@@ -115,7 +117,7 @@ export default function PartnerDetailPage() {
         ),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create a reset code");
+      setError(err instanceof Error ? err.message : "Could not create a reset OTP");
     } finally {
       setResetBusy(false);
     }
@@ -166,35 +168,31 @@ export default function PartnerDetailPage() {
       {data ? (
         <div className="detail-grid">
           <div className="panel">
-            <h2 style={{ marginTop: 0 }}>Profile</h2>
-            <p>
+            <div className="panel-head">
+              <h2>Profile</h2>
               <Badge tone={partnerTone(data.status)}>{data.status}</Badge>
-            </p>
+            </div>
             {data.status === "draft" ? (
               <p className="muted">The partner hasn&apos;t finished onboarding and submitted yet.</p>
             ) : null}
-            {data.status === "approved" ? (
-              <p>Taking orders: {data.isOpen ? "Open now" : "Closed by the partner"}</p>
-            ) : null}
-            <p>Owner: {data.user.fullName ?? "—"}</p>
-            <p>Email: {data.contactEmail ?? data.user.email}</p>
-            <p>Phone: {data.contactPhone ?? data.user.phone}</p>
-            {data.rejectionReason ? (
-              <p className="muted">Rejection: {data.rejectionReason}</p>
-            ) : null}
-            <p>
-              Areas:{" "}
-              {data.serviceAreas
-                .map((row) => row.serviceArea.name)
-                .join(", ") || "—"}
-            </p>
-            <h3 style={{ margin: "1rem 0 0.5rem", fontSize: "1rem" }}>App password</h3>
+            <KeyValue
+              rows={[
+                ["Taking orders", data.status === "approved" ? (data.isOpen ? "Open now" : "Closed by the partner") : null],
+                ["Owner", data.user.fullName ?? "—"],
+                ["Email", data.contactEmail ?? data.user.email],
+                ["Phone", data.contactPhone ?? data.user.phone],
+                ["Areas", data.serviceAreas.map((row) => row.serviceArea.name).join(", ") || "—"],
+                ["Rejection reason", data.rejectionReason],
+              ]}
+            />
+            <div className="panel-section">
+            <h3>App password</h3>
             <p className="muted">
               Login: {data.user.email ?? "—"} · Registered phone: {data.user.phone ?? "—"}
             </p>
             {resetCode ? (
               <p>
-                Reset code: <strong style={{ letterSpacing: "0.1em" }}>{resetCode.code}</strong>
+                Reset OTP: <strong style={{ letterSpacing: "0.1em" }}>{resetCode.code}</strong>
                 <br />
                 <span className="muted">
                   Read it to the owner on the call. It works once, for {resetCode.expiresInMinutes} minutes,
@@ -208,42 +206,48 @@ export default function PartnerDetailPage() {
               disabled={resetBusy}
               onClick={() => void createResetCode()}
             >
-              {resetCode ? "Create another code" : "Create password reset code"}
+              {resetCode ? "Create another OTP" : "Create password reset OTP"}
             </button>
+            </div>
           </div>
           <div className="panel">
-            <h2 style={{ marginTop: 0 }}>Kitchen location</h2>
+            <h2>Kitchen location</h2>
             {data.latitude === null || data.longitude === null ? (
               <p className="muted">
-                Not set yet. The partner sets it from the partner app; approval is
-                blocked until then.
+                Not set yet. The partner sets it from the partner app; approval is blocked until then.
               </p>
-            ) : (
-              <>
-                <p>{data.address ?? "—"}</p>
-                <p>
-                  <a
-                    href={`https://www.google.com/maps?q=${data.latitude},${data.longitude}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {data.latitude.toFixed(5)}, {data.longitude.toFixed(5)} · View on map
-                  </a>
-                </p>
-                <p>
-                  Customers within {data.serviceRadiusMeters} m:{" "}
-                  <strong>{data.nearbyCustomers}</strong>
-                </p>
-              </>
-            )}
-            <p>
-              Offers: {[data.offersDelivery && "Kitchen delivery", data.offersPickup && "Self pickup"]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
+            ) : null}
+            <KeyValue
+              rows={[
+                ["Address", data.latitude === null ? null : (data.address ?? "—")],
+                [
+                  "Map",
+                  data.latitude === null || data.longitude === null ? null : (
+                    <a
+                      key="map"
+                      href={`https://www.google.com/maps?q=${data.latitude},${data.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {data.latitude.toFixed(5)}, {data.longitude.toFixed(5)} ↗
+                    </a>
+                  ),
+                ],
+                [
+                  `Customers within ${data.serviceRadiusMeters} m`,
+                  data.latitude === null ? null : <strong key="near">{data.nearbyCustomers}</strong>,
+                ],
+                [
+                  "Offers",
+                  [data.offersDelivery && "Kitchen delivery", data.offersPickup && "Self pickup"]
+                    .filter(Boolean)
+                    .join(" · ") || "—",
+                ],
+              ]}
+            />
           </div>
           <div className="panel">
-            <h2 style={{ marginTop: 0 }}>Documents</h2>
+            <h2>Documents</h2>
             <p className="muted">
               Private storage only. Links expire in 5 minutes and are audited.
             </p>
@@ -261,7 +265,7 @@ export default function PartnerDetailPage() {
                 <tbody>
                   {data.documents.map((doc) => (
                     <tr key={doc.id}>
-                      <td>{doc.docType}</td>
+                      <td>{humanize(doc.docType)}</td>
                       <td>{doc.originalName ?? "document"}</td>
                       <td>
                         <button
@@ -279,16 +283,17 @@ export default function PartnerDetailPage() {
               </table>
             )}
           </div>
-          <div className="panel" style={{ gridColumn: "1 / -1" }}>
-            <h2 style={{ marginTop: 0 }}>Menus</h2>
+          <div className="panel detail-wide">
+            <h2>Menus</h2>
+            {data.menus.length === 0 ? <p className="muted">No menus yet.</p> : null}
             {data.menus.map((menu) => (
-              <div key={menu.id} style={{ marginBottom: "1rem" }}>
-                <strong>
-                  {menu.title}{" "}
+              <div key={menu.id} className="menu-block">
+                <div className="panel-head">
+                  <strong>{menu.title}</strong>
                   <Badge tone={menu.isPublished ? "ok" : "warn"}>
-                    {menu.isPublished ? "published" : "unpublished"}
+                    {menu.isPublished ? "Published" : "Not published"}
                   </Badge>
-                </strong>
+                </div>
                 <table className="table dish-table">
                   <thead>
                     <tr>

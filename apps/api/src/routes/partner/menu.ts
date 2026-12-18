@@ -1,7 +1,10 @@
 import { Router, type Request, type Response } from "express";
+import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { z } from "zod";
+import type { AppConfig } from "../../config.js";
 import { writeAuditLog } from "../../lib/audit.js";
+import { readDishPhoto } from "../../lib/dish-photo-details.js";
 import {
   apiOrigin,
   detectPhoto,
@@ -55,8 +58,38 @@ function parsePhotoUpload(req: Request, res: Response): Promise<void> {
   );
 }
 
-export function createPartnerMenuRouter(): Router {
+export function createPartnerMenuRouter(config: AppConfig): Router {
   const router = Router();
+
+  // Each read is a paid AI request.
+  const photoDetailsLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 30,
+    keyGenerator: (req) => req.authPartner!.id,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many photos read this hour. Fill in the details yourself.", code: "RATE_LIMITED" },
+  });
+
+  // Suggests a new dish's name, description, type, allergens and price from its photo. Saves nothing.
+  router.post("/items/photo-details", photoDetailsLimiter, async (req, res) => {
+    try {
+      await parsePhotoUpload(req, res);
+      const file = req.file;
+      const kind = file && detectPhoto(file.buffer);
+      if (!file || !kind) {
+        throw new AppError(400, "Upload a JPG or PNG photo", "INVALID_PHOTO");
+      }
+      // Without the place and time it was taken: the photo leaves for the AI service.
+      const photo = stripPhotoMetadata(file.buffer, kind);
+      if (!photo) {
+        throw new AppError(400, "This photo couldn't be read. Try another one.", "INVALID_PHOTO");
+      }
+      res.json(await readDishPhoto(config, photo, kind));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
 
   async function findOwnItem(id: string, partnerId: string) {
     const item = await prisma.menuItem.findFirst({ where: { id, menu: { partnerId } } });

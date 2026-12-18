@@ -20,17 +20,17 @@ export function Pager({
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (pages <= 1 && page <= 1) return null;
   return (
-    <div className="toolbar" style={{ marginTop: "0.85rem", marginBottom: 0, alignItems: "center" }}>
-      <button className="btn secondary" type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-        Previous
+    <nav className="pager" aria-label="Pages">
+      <button className="btn secondary btn-sm" type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        ← Previous
       </button>
-      <span className="muted">
+      <span className="pager-status">
         Page {page} of {pages}
       </span>
-      <button className="btn secondary" type="button" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-        Next
+      <button className="btn secondary btn-sm" type="button" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        Next →
       </button>
-    </div>
+    </nav>
   );
 }
 
@@ -73,12 +73,12 @@ export function AdminListChrome({
       {!loading && !empty ? (
         <div className={`panel anim-rise ${styles.panel}`}>
           {children}
-          {typeof total === "number" ? (
-            <p className="muted" style={{ marginTop: "0.85rem" }}>
-              Total: {total}
-            </p>
+          {typeof total === "number" || pager ? (
+            <div className="list-footer">
+              {typeof total === "number" ? <span className="muted">{total.toLocaleString("en-IN")} total</span> : <span />}
+              {pager}
+            </div>
           ) : null}
-          {pager}
         </div>
       ) : null}
     </div>

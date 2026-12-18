@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
 
 interface MealMateLogoProps extends SVGProps<SVGSVGElement> {
   size?: number;
@@ -99,6 +99,9 @@ export function MealMateLogoMark({
   className?: string;
   title?: string;
 } & SVGProps<SVGSVGElement>) {
+  // Gradient ids must be unique per logo: a hidden copy with the same ids blanks the others.
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const id = (name: string) => `${uid}-${name}`;
   return (
     <svg
       className={`mm-logo-svg ${className}`}
@@ -219,21 +222,21 @@ export function MealMateLogoMark({
         `}</style>
 
         {/* Deep emerald & pine background gradient */}
-        <linearGradient id="mm-bg-grad" x1="4" y1="2" x2="44" y2="46" gradientUnits="userSpaceOnUse">
+        <linearGradient id={id("bg-grad")} x1="4" y1="2" x2="44" y2="46" gradientUnits="userSpaceOnUse">
           <stop stopColor="#0a3c2a" />
           <stop offset="0.4" stopColor="#062b1e" />
           <stop offset="1" stopColor="#031811" />
         </linearGradient>
 
         {/* Ambient emerald radial glow */}
-        <radialGradient id="mm-glow" cx="35%" cy="25%" r="65%">
+        <radialGradient id={id("glow")} cx="35%" cy="25%" r="65%">
           <stop stopColor="#10b981" stopOpacity="0.45" />
           <stop offset="0.6" stopColor="#059669" stopOpacity="0.15" />
           <stop offset="1" stopColor="#021a11" stopOpacity="0" />
         </radialGradient>
 
         {/* Premium rim lighting border */}
-        <linearGradient id="mm-rim-border" x1="2" y1="2" x2="46" y2="46" gradientUnits="userSpaceOnUse">
+        <linearGradient id={id("rim-border")} x1="2" y1="2" x2="46" y2="46" gradientUnits="userSpaceOnUse">
           <stop stopColor="#ffffff" stopOpacity="0.42" />
           <stop offset="0.3" stopColor="#34d399" stopOpacity="0.35" />
           <stop offset="0.75" stopColor="#059669" stopOpacity="0.15" />
@@ -241,60 +244,60 @@ export function MealMateLogoMark({
         </linearGradient>
 
         {/* Diagonal specular sheen */}
-        <linearGradient id="mm-sheen" x1="6" y1="4" x2="38" y2="28" gradientUnits="userSpaceOnUse">
+        <linearGradient id={id("sheen")} x1="6" y1="4" x2="38" y2="28" gradientUnits="userSpaceOnUse">
           <stop stopColor="#ffffff" stopOpacity="0.32" />
           <stop offset="0.35" stopColor="#ffffff" stopOpacity="0.08" />
           <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </linearGradient>
 
         {/* Golden culinary steam aroma gradient */}
-        <linearGradient id="mm-steam-grad" x1="0" y1="1" x2="0" y2="0">
+        <linearGradient id={id("steam-grad")} x1="0" y1="1" x2="0" y2="0">
           <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.95" />
           <stop offset="50%" stopColor="#fbbf24" stopOpacity="0.85" />
           <stop offset="100%" stopColor="#fef08a" stopOpacity="0.25" />
         </linearGradient>
 
         {/* Fresh herbal leaf gradients */}
-        <linearGradient id="mm-leaf-left" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={id("leaf-left")} x1="0" y1="0" x2="1" y2="1">
           <stop stopColor="#6ee7b7" />
           <stop offset="100%" stopColor="#10b981" />
         </linearGradient>
-        <linearGradient id="mm-leaf-right" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={id("leaf-right")} x1="0" y1="0" x2="1" y2="1">
           <stop stopColor="#34d399" />
           <stop offset="100%" stopColor="#047857" />
         </linearGradient>
 
         {/* Porcelain tiffin bowl gradient */}
-        <linearGradient id="mm-bowl-grad" x1="12" y1="23" x2="36" y2="39" gradientUnits="userSpaceOnUse">
+        <linearGradient id={id("bowl-grad")} x1="12" y1="23" x2="36" y2="39" gradientUnits="userSpaceOnUse">
           <stop stopColor="#ffffff" />
           <stop offset="0.45" stopColor="#f1f5f9" />
           <stop offset="100%" stopColor="#cbd5e1" />
         </linearGradient>
 
         {/* Warm food glow inside the bowl */}
-        <radialGradient id="mm-food-core" cx="50%" cy="40%" r="55%">
+        <radialGradient id={id("food-core")} cx="50%" cy="40%" r="55%">
           <stop stopColor="#fbbf24" />
           <stop offset="0.5" stopColor="#f59e0b" />
           <stop offset="1" stopColor="#d97706" />
         </radialGradient>
 
         {/* Golden tiffin accent rim */}
-        <linearGradient id="mm-gold-trim" x1="10" y1="22" x2="38" y2="24" gradientUnits="userSpaceOnUse">
+        <linearGradient id={id("gold-trim")} x1="10" y1="22" x2="38" y2="24" gradientUnits="userSpaceOnUse">
           <stop stopColor="#fde68a" />
           <stop offset="0.5" stopColor="#f59e0b" />
           <stop offset="100%" stopColor="#d97706" />
         </linearGradient>
 
         {/* Drop shadow filter for floating elements */}
-        <filter id="mm-soft-shadow" x="-15%" y="-15%" width="130%" height="130%">
+        <filter id={id("soft-shadow")} x="-15%" y="-15%" width="130%" height="130%">
           <feDropShadow dx="0" dy="2.5" stdDeviation="2.2" floodColor="#02140d" floodOpacity="0.45" />
         </filter>
       </defs>
 
       {/* Outer rounded squircle container */}
-      <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#mm-bg-grad)" />
-      <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#mm-glow)" />
-      <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#mm-sheen)" />
+      <rect x="2" y="2" width="44" height="44" rx="13" fill={`url(#${id("bg-grad")})`} />
+      <rect x="2" y="2" width="44" height="44" rx="13" fill={`url(#${id("glow")})`} />
+      <rect x="2" y="2" width="44" height="44" rx="13" fill={`url(#${id("sheen")})`} />
 
       {/* Beveled crisp edge highlight */}
       <rect
@@ -303,7 +306,7 @@ export function MealMateLogoMark({
         width="43"
         height="43"
         rx="12.5"
-        stroke="url(#mm-rim-border)"
+        stroke={`url(#${id("rim-border")})`}
         strokeWidth="1.2"
       />
 
@@ -320,12 +323,12 @@ export function MealMateLogoMark({
       </g>
 
       {/* Rising Steam Curves (aroma of fresh home-style meal) */}
-      <g filter="url(#mm-soft-shadow)">
+      <g filter={`url(#${id("soft-shadow")})`}>
         {/* Left steam whisps */}
         <path
           className="mm-steam-1"
           d="M18.5 16.5c-0.2-2.2 1.5-3.2 1.3-5.2-.2-1.8-1.4-2.4-1-4"
-          stroke="url(#mm-steam-grad)"
+          stroke={`url(#${id("steam-grad")})`}
           strokeWidth="1.6"
           strokeLinecap="round"
         />
@@ -334,7 +337,7 @@ export function MealMateLogoMark({
         <path
           className="mm-steam-2"
           d="M24 15.5c-.3-2.6 1.8-3.8 1.4-6.2-.3-1.6-1.5-2.2-1-3.8"
-          stroke="url(#mm-steam-grad)"
+          stroke={`url(#${id("steam-grad")})`}
           strokeWidth="1.9"
           strokeLinecap="round"
         />
@@ -343,7 +346,7 @@ export function MealMateLogoMark({
         <path
           className="mm-steam-3"
           d="M29.5 16.5c.2-2.2-1.5-3.2-1.3-5.2.2-1.8 1.4-2.4 1-4"
-          stroke="url(#mm-steam-grad)"
+          stroke={`url(#${id("steam-grad")})`}
           strokeWidth="1.6"
           strokeLinecap="round"
         />
@@ -354,12 +357,12 @@ export function MealMateLogoMark({
         {/* Left leaf */}
         <path
           d="M0 0c-3.2-.2-5.5-2-5.8-4.8 2.8.1 5.2 1.8 5.8 4.8z"
-          fill="url(#mm-leaf-left)"
+          fill={`url(#${id("leaf-left")})`}
         />
         {/* Right leaf */}
         <path
           d="M0 0c3.2-.2 5.5-2 5.8-4.8-2.8.1-5.2 1.8-5.8 4.8z"
-          fill="url(#mm-leaf-right)"
+          fill={`url(#${id("leaf-right")})`}
         />
         {/* Leaf center rib */}
         <path
@@ -372,23 +375,23 @@ export function MealMateLogoMark({
       </g>
 
       {/* Bowl & Tiffin Body with Shadow */}
-      <g filter="url(#mm-soft-shadow)">
+      <g filter={`url(#${id("soft-shadow")})`}>
         {/* Bowl base shadow */}
         <ellipse cx="24" cy="38" rx="8" ry="2" fill="#02140d" opacity="0.45" />
 
         {/* Bowl main vessel */}
         <path
           d="M11 23.5c.6 8 5.6 13.5 13 13.5s12.4-5.5 13-13.5H11z"
-          fill="url(#mm-bowl-grad)"
+          fill={`url(#${id("bowl-grad")})`}
         />
 
         {/* Warm curry/tiffin hot food surface inside bowl */}
-        <ellipse className="mm-food-glow" cx="24" cy="23.2" rx="12.2" ry="2.6" fill="url(#mm-food-core)" />
+        <ellipse className="mm-food-glow" cx="24" cy="23.2" rx="12.2" ry="2.6" fill={`url(#${id("food-core")})`} />
 
         {/* Sleek Golden Rim of the Bowl */}
         <path
           d="M9.5 23.2h29"
-          stroke="url(#mm-gold-trim)"
+          stroke={`url(#${id("gold-trim")})`}
           strokeWidth="2.4"
           strokeLinecap="round"
         />
@@ -414,7 +417,7 @@ export function MealMateLogoMark({
         {/* Modern base pedestal ring */}
         <path
           d="M19 36.8h10"
-          stroke="url(#mm-gold-trim)"
+          stroke={`url(#${id("gold-trim")})`}
           strokeWidth="1.4"
           strokeLinecap="round"
         />

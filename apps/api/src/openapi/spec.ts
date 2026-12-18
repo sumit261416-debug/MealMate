@@ -4,6 +4,7 @@ import { opsPolicySchema } from "../lib/ops-policy.js";
 import * as audit from "../routes/admin/audit.js";
 import * as customers from "../routes/admin/customers.js";
 import * as deliveries from "../routes/admin/deliveries.js";
+import * as employees from "../routes/admin/employees.js";
 import * as menus from "../routes/admin/menus.js";
 import * as orders from "../routes/admin/orders.js";
 import * as partners from "../routes/admin/partners.js";
@@ -96,6 +97,11 @@ const areas = arr(extend(pick("KitchenPartnerServiceArea", "partnerId", "service
 const documentBrief = pick("PartnerDocument", "id", "docType", "originalName", "mimeType", "createdAt");
 const slotBrief = nullable(pick("MealSlot", "code", "displayName"));
 const nextOrderStatuses = { allowedTransitions: arr(ref("OrderStatus")) };
+const sections = arr(ref("AdminPermission"));
+const employee = extend(pick("User", "id", "email", "fullName", "phone", "isActive", "createdAt"), {
+  permissions: { ...sections, description: "The admin sections this employee can use" },
+  lastSignInAt: nullable(date),
+});
 
 const customerOrder = {
   items: arr(ref("OrderItem")),
@@ -155,9 +161,9 @@ export const operations: Record<string, Operation> = {
   },
   "POST /v1/auth/customer/signup/otp": {
     tag: "Auth",
-    summary: "Email a sign-up code (customer)",
+    summary: "Email a sign-up OTP (customer)",
     description:
-      "Checks the details, then emails a 6-digit code to the address. Send it as `code` to `POST /v1/auth/customer/signup`. `codeSent: false` means codes are off and no code is needed.",
+      "Checks the details, then emails a 6-digit OTP to the address. Send it as `code` to `POST /v1/auth/customer/signup`. `codeSent: false` means OTPs are off and no OTP is needed.",
     public: true,
     body: [
       auth.accountSchema,
@@ -166,7 +172,7 @@ export const operations: Record<string, Operation> = {
     response: OTP_SENT,
     errors: {
       409: "`ACCOUNT_EXISTS`",
-      429: "`OTP_COOLDOWN`: a code went out under a minute ago, or 5 in the last hour; `RATE_LIMITED`: 10 requests per 15 minutes",
+      429: "`OTP_COOLDOWN`: an OTP went out under 30 seconds ago, or 10 in the last hour; `RATE_LIMITED`: 20 requests per 15 minutes",
       502: "`OTP_NOT_SENT`",
     },
   },
@@ -195,9 +201,9 @@ export const operations: Record<string, Operation> = {
   },
   "POST /v1/auth/partner/signup/otp": {
     tag: "Auth",
-    summary: "Email a sign-up code (kitchen partner)",
+    summary: "Email a sign-up OTP (kitchen partner)",
     description:
-      "Same as the customer version, with the kitchen's `businessName`. Send the code to `POST /v1/auth/partner/signup`.",
+      "Same as the customer version, with the kitchen's `businessName`. Send the OTP to `POST /v1/auth/partner/signup`.",
     public: true,
     body: [
       auth.partnerAccountSchema,
@@ -212,7 +218,7 @@ export const operations: Record<string, Operation> = {
     response: OTP_SENT,
     errors: {
       409: "`ACCOUNT_EXISTS`",
-      429: "`OTP_COOLDOWN`, `RATE_LIMITED`: 10 requests per 15 minutes",
+      429: "`OTP_COOLDOWN`, `RATE_LIMITED`: 20 requests per 15 minutes",
       502: "`OTP_NOT_SENT`",
     },
   },
@@ -243,9 +249,9 @@ export const operations: Record<string, Operation> = {
   },
   "POST /v1/auth/partner/forgot-password": {
     tag: "Auth",
-    summary: "Ask for a password reset code (kitchen partner)",
+    summary: "Ask for a password reset OTP (kitchen partner)",
     description:
-      "Emails a 6-digit code to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with a code. The answer is the same whether or not the email has an account.",
+      "Emails a 6-digit OTP to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with an OTP. The answer is the same whether or not the email has an account.",
     public: true,
     body: [auth.forgotPasswordSchema, { email: "asha@example.com" }],
     response: RESET_SENT,
@@ -253,9 +259,9 @@ export const operations: Record<string, Operation> = {
   },
   "POST /v1/auth/partner/reset-password": {
     tag: "Auth",
-    summary: "Set a new password with a reset code (kitchen partner)",
+    summary: "Set a new password with a reset OTP (kitchen partner)",
     description:
-      "Takes the code from the email (10 minutes) or one an admin read out (30 minutes). A code works once, for 5 attempts, and only the newest code works. Every existing session is signed out.",
+      "Takes the OTP from the email (10 minutes) or one an admin read out (30 minutes). An OTP works once, for 5 attempts, and only the newest OTP works. Every existing session is signed out.",
     public: true,
     body: [auth.resetPasswordSchema, { email: "asha@example.com", code: "012345", password: "at-least-8-characters" }],
     response: success,
@@ -263,9 +269,9 @@ export const operations: Record<string, Operation> = {
   },
   "POST /v1/auth/customer/forgot-password": {
     tag: "Auth",
-    summary: "Ask for a password reset code (customer)",
+    summary: "Ask for a password reset OTP (customer)",
     description:
-      "Emails a 6-digit code to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with a code. The answer is the same whether or not the email has an account.",
+      "Emails a 6-digit OTP to the account. If it can't be sent, it opens a support ticket and an admin calls the registered number with an OTP. The answer is the same whether or not the email has an account.",
     public: true,
     body: [auth.forgotPasswordSchema, { email: "asha@example.com" }],
     response: RESET_SENT,
@@ -273,9 +279,9 @@ export const operations: Record<string, Operation> = {
   },
   "POST /v1/auth/customer/reset-password": {
     tag: "Auth",
-    summary: "Set a new password with a reset code (customer)",
+    summary: "Set a new password with a reset OTP (customer)",
     description:
-      "Takes the code from the email (10 minutes) or one an admin read out (30 minutes). A code works once, for 5 attempts, and only the newest code works. Every existing session is signed out.",
+      "Takes the OTP from the email (10 minutes) or one an admin read out (30 minutes). An OTP works once, for 5 attempts, and only the newest OTP works. Every existing session is signed out.",
     public: true,
     body: [auth.resetPasswordSchema, { email: "asha@example.com", code: "012345", password: "at-least-8-characters" }],
     response: success,
@@ -284,7 +290,15 @@ export const operations: Record<string, Operation> = {
   "GET /v1/auth/me": {
     tag: "Auth",
     summary: "Get the signed-in user",
-    response: extend(contact, { roles, partner: nullable(partnerBrief) }),
+    response: extend(contact, {
+      roles,
+      partner: nullable(partnerBrief),
+      adminAccess: nullable({
+        ...obj({ superAdmin: bool, permissions: sections }),
+        description:
+          "What the admin panel shows. A super admin has every section; an employee only the ones a super admin gave them. Null for other accounts.",
+      }),
+    }),
   },
   "POST /v1/push/devices": {
     tag: "Auth",
@@ -412,7 +426,7 @@ export const operations: Record<string, Operation> = {
     body: [customer.startPaymentSchema, { returnUrl: "mealmate://payment-result" }],
     response: obj({ paymentId: str, provider: { type: "string", enum: ["razorpay", "demo_gateway"] }, checkoutPath: str }),
     errors: {
-      400: "`INVALID_RETURN_URL`: only `mealmate://` links (and `exp://` outside production)",
+      400: "`INVALID_RETURN_URL`: only `mealmate://` links (and `mealmate-test://` or `exp://` outside production)",
       409: "`ALREADY_PAID`, `ORDER_NOT_PAYABLE`, `ORDER_EXPIRED`",
       502: "`PAYMENT_GATEWAY_ERROR`",
       503: "`PAYMENTS_UNAVAILABLE`",
@@ -711,6 +725,32 @@ export const operations: Record<string, Operation> = {
     summary: "Delete a dish",
     response: obj({ success: bool, deletedId: str }),
   },
+  "POST /v1/partner/menu/items/photo-details": {
+    tag: "Partner: menu",
+    summary: "Suggest a new dish's details from its photo",
+    description:
+      "An AI model (Gemini with `GEMINI_API_KEY`, else the Neon AI Gateway) reads the photo and suggests what the partner would otherwise type. Nothing is saved: the app fills the empty fields and the partner checks them. The photo's metadata is removed before it is sent. 30 photos an hour per kitchen.",
+    response: obj({
+      name: str,
+      description: nullable(str),
+      isVeg: nullable({ ...bool, description: "Null when the photo doesn't show it" }),
+      allergens: nullable({ ...str, description: "Comma-separated, e.g. `Dairy, Gluten`" }),
+      pricePaise: nullable({ ...int, description: "A suggested price, ₹1 – ₹2000" }),
+    }),
+    errors: {
+      400: "`INVALID_PHOTO`: not a JPG or PNG, too big, or unreadable",
+      422: "`NOT_A_DISH`: the photo doesn't show food",
+      429: "`RATE_LIMITED`: 30 photos read this hour",
+      502: "`PHOTO_NOT_READ`: the AI service failed or answered nonsense",
+      503: "`PHOTO_FILL_UNAVAILABLE`: no AI service is set up, or it refused (no credits, quota used up)",
+    },
+    override: {
+      requestBody: {
+        required: true,
+        content: { "multipart/form-data": { schema: obj({ photo: { type: "string", format: "binary" } }) } },
+      },
+    },
+  },
   "PUT /v1/partner/menu/items/{id}/photo": {
     tag: "Partner: menu",
     summary: "Upload or replace a dish photo",
@@ -763,6 +803,46 @@ export const operations: Record<string, Operation> = {
     params: { entityType: "For example `order` or `kitchen_partner`" },
     response: page(extend(ref("AuditLog"), { actor: nullable(person) })),
   },
+  "GET /v1/admin/employees": {
+    tag: "Admin: employees",
+    summary: "List employees",
+    description: "Super admins only, like every employees endpoint. Newest first.",
+    response: arr(employee),
+  },
+  "POST /v1/admin/employees": {
+    tag: "Admin: employees",
+    summary: "Add an employee",
+    description: "They sign in to the admin panel with this email and password and see only the sections in `permissions`.",
+    body: [
+      employees.createSchema,
+      {
+        fullName: "Ravi Kumar",
+        email: "ravi@example.com",
+        phone: "+919876543210",
+        password: "at-least-10-characters",
+        permissions: ["orders", "deliveries", "support"],
+      },
+    ],
+    status: 201,
+    response: employee,
+    errors: { 409: "`ACCOUNT_EXISTS`" },
+  },
+  "PATCH /v1/admin/employees/{id}": {
+    tag: "Admin: employees",
+    summary: "Change an employee's details, sections or status",
+    description:
+      "Send only what changes; `permissions` replaces the whole list. Applies from the employee's next request. `isActive: false` signs them out everywhere and stops sign-in.",
+    body: [employees.updateSchema, { permissions: ["orders", "deliveries", "support", "refunds"] }],
+    response: employee,
+    errors: { 409: "`ACCOUNT_EXISTS`" },
+  },
+  "POST /v1/admin/employees/{id}/password": {
+    tag: "Admin: employees",
+    summary: "Set an employee's password",
+    description: "Signs them out everywhere. Give them the new password in person.",
+    body: [employees.passwordSchema, { password: "a-new-strong-password" }],
+    response: success,
+  },
   "GET /v1/admin/partners": {
     tag: "Admin: partners",
     summary: "List kitchen partners",
@@ -795,7 +875,7 @@ export const operations: Record<string, Operation> = {
   },
   "POST /v1/admin/partners/{id}/password-reset-code": {
     tag: "Admin: partners",
-    summary: "Create a password reset code for a kitchen",
+    summary: "Create a password reset OTP for a kitchen",
     description: "Shown once. Call the registered number and confirm it is the owner before reading it out.",
     status: 201,
     response: obj({ code: str, expiresInMinutes: int }),
@@ -835,7 +915,7 @@ export const operations: Record<string, Operation> = {
   },
   "POST /v1/admin/customers/{id}/password-reset-code": {
     tag: "Admin: customers",
-    summary: "Create a password reset code for a customer",
+    summary: "Create a password reset OTP for a customer",
     description: "Shown once. Call the registered number and confirm it is the customer before reading it out.",
     status: 201,
     response: obj({ code: str, expiresInMinutes: int }),
@@ -1069,7 +1149,7 @@ const INTRO = `API behind the MealMate customer app, kitchen partner app and adm
 
 **Signing in:** call \`POST /v1/auth/login\` and send its \`accessToken\` with each request as \`Authorization: Bearer <accessToken>\`. The same token works for every endpoint your role can use.
 
-**Roles:** \`/v1/admin\` needs an admin and \`/v1/partner\` a kitchen partner. \`/v1/customer\` needs a customer; admins can use it too, except to delete an account.
+**Roles:** \`/v1/admin\` needs a super admin (the \`admin\` role) or an employee. An employee can use only the sections a super admin gave them (\`adminAccess\` in \`GET /v1/auth/me\`); \`/v1/admin/employees\` is for super admins only. \`/v1/partner\` needs a kitchen partner. \`/v1/customer\` needs a customer; admins can use it too, except to delete an account.
 
 **Money** is in paise: 9900 means ₹99. **Dates** are ISO 8601 in UTC.
 

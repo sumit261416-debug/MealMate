@@ -5,7 +5,7 @@ import { adminFetch } from "@/lib/admin-api";
 import { formatDateTime, formatInrFromPaise } from "@/lib/format";
 import { useQueryState } from "@/lib/use-query-state";
 import { AdminListChrome } from "@/components/AdminListChrome";
-import { Badge, PageHeader, StatCard } from "@/components/ui";
+import { Badge, PageHeader, StatCard, humanize } from "@/components/ui";
 
 type Payment = {
   id: string;
@@ -69,7 +69,7 @@ function PaymentsInner() {
             <StatCard
               key={row.status}
               index={index}
-              label={row.status}
+              label={humanize(row.status)}
               value={`${row.count} · ${formatInrFromPaise(row.amountPaise)}`}
             />
           ))}
@@ -111,7 +111,7 @@ function PaymentsInner() {
                 "refunded",
               ].map((value) => (
                 <option key={value} value={value}>
-                  {value}
+                  {humanize(value)}
                 </option>
               ))}
             </select>
@@ -154,7 +154,7 @@ function PaymentsInner() {
                   <td>
                     <div className="stack-sm">
                       <span>{payment.provider}</span>
-                      <span className="muted">{payment.providerRef ?? "—"}</span>
+                      <span className="muted mono">{payment.providerRef ?? "—"}</span>
                     </div>
                   </td>
                   <td>
@@ -176,7 +176,7 @@ function PaymentsInner() {
                       : payment.refunds
                           .map(
                             (refund) =>
-                              `${refund.status} (${formatInrFromPaise(refund.amountPaise)})`,
+                              `${humanize(refund.status)} (${formatInrFromPaise(refund.amountPaise)})`,
                           )
                           .join(", ")}
                   </td>

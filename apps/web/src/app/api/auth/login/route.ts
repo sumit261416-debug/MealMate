@@ -25,10 +25,11 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!data.user?.roles?.includes("admin")) {
+  const roles: string[] = data.user?.roles ?? [];
+  if (!roles.includes("admin") && !roles.includes("employee")) {
     return NextResponse.json(
       {
-        error: "This panel is for admins only. Kitchen partners and customers, please use the MealMate app.",
+        error: "This panel is for MealMate staff only. Kitchen partners and customers, please use the MealMate app.",
         code: "FORBIDDEN",
       },
       { status: 403 },

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -39,6 +39,7 @@ import {
 } from '@/lib/api';
 import { AddAddressModal } from '@/components/AddAddressModal';
 import { CURRENT_LOCATION, LocationPicker } from '@/components/LocationPicker';
+import { getChosenArea, setChosenArea } from '@/lib/area';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -46,9 +47,13 @@ export default function HomeScreen() {
   const [radiusMeters, setRadiusMeters] = useState<number>();
   const [deliverTo, setDeliverTo] = useState<CustomerAddress>();
   // Where kitchens are listed around: an address id or CURRENT_LOCATION. Unset: the default address.
-  const [around, setAround] = useState<string>();
+  const [around, setAround] = useState<string | undefined>(getChosenArea);
+  // Only the latest load may update the list: a slow answer for an earlier pick must not overwrite it.
+  const latestLoad = useRef(0);
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [hereName, setHereName] = useState<string | null>(null);
+  // GPS gave no fix, so the list is around the default address instead.
+  const [fellBack, setFellBack] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [addingAddress, setAddingAddress] = useState(false);
   const [mealSlots, setMealSlots] = useState<MealSlot[]>([]);
@@ -70,24 +75,32 @@ export default function HomeScreen() {
   }, []);
 
   async function loadData(choice = around) {
+    const load = ++latestLoad.current;
+    const stale = () => load !== latestLoad.current;
     setError(null);
     try {
       const [slotsData, saved] = await Promise.all([
         CustomerService.getMealSlots().catch(() => []),
         CustomerService.getAddresses().catch(() => []),
       ]);
+      if (stale()) return;
       setMealSlots(slotsData);
 
       // Kitchens are matched by distance, so only addresses with a map pin can be picked.
       const pinned = saved.filter((a) => addressPoint(a));
       setAddresses(pinned);
-      // Around the picked place; by default the address orders go to, else the phone's location.
-      const address =
-        choice === CURRENT_LOCATION
-          ? undefined
-          : (pinned.find((a) => a.id === choice) ?? pinned.find((a) => a.isDefault) ?? pinned[0]);
+      // Around the picked address, or by default around where the phone is right now. Without a GPS fix
+      // (location off or denied) fall back to the default address and say so.
+      let address = choice && choice !== CURRENT_LOCATION ? pinned.find((a) => a.id === choice) : undefined;
+      let point = addressPoint(address) ?? (await devicePoint());
+      if (stale()) return;
+      setFellBack(false);
+      if (!point) {
+        address = pinned.find((a) => a.isDefault) ?? pinned[0];
+        point = addressPoint(address);
+        setFellBack(Boolean(point));
+      }
       setDeliverTo(address);
-      const point = addressPoint(address) ?? (await devicePoint());
       if (!point) {
         setError({
           title: 'Location not available',
@@ -99,18 +112,22 @@ export default function HomeScreen() {
         CustomerService.getKitchens(point),
         address ? null : placeName(point),
       ]);
+      if (stale()) return;
       setHereName(name);
       setKitchens(search.kitchens);
       setRadiusMeters(search.radiusMeters);
     } catch (err) {
+      if (stale()) return;
       setError({
         title: 'Unable to connect',
         message: err instanceof Error ? err.message : 'Failed to load daily tiffins',
       });
     } finally {
-      setLoading(false);
-      setRefreshing(false);
-      setSwitching(false);
+      if (!stale()) {
+        setLoading(false);
+        setRefreshing(false);
+        setSwitching(false);
+      }
     }
   }
 
@@ -125,6 +142,7 @@ export default function HomeScreen() {
 
   function choosePlace(choice: string) {
     setAround(choice);
+    setChosenArea(choice);
     setSwitching(true);
     loadData(choice);
   }
@@ -167,6 +185,16 @@ export default function HomeScreen() {
           <Ionicons name="person-circle" size={34} color={colors.accentBright} />
         </Tap>
       </Animated.View>
+
+      {fellBack && (
+        <Tap style={styles.fallbackNote} onPress={() => choosePlace(CURRENT_LOCATION)}>
+          <Ionicons name="navigate-outline" size={16} color={colors.accent} />
+          <Text style={styles.fallbackText}>
+            Couldn’t get your location, so these are kitchens near {deliverTo?.pgName || 'your saved address'}.{' '}
+            <Text style={styles.fallbackLink}>Try again</Text>
+          </Text>
+        </Tap>
+      )}
 
       {/* Meal Slots Selector */}
       <ScrollView
@@ -397,6 +425,18 @@ export default function HomeScreen() {
 const DISH_SIDE = 104;
 
 const styles = StyleSheet.create({
+  fallbackNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 10,
+    padding: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+  },
+  fallbackText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.text },
+  fallbackLink: { color: colors.accent, fontWeight: '800' },
   safe: {
     flex: 1,
     backgroundColor: colors.bg,

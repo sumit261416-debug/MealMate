@@ -75,10 +75,10 @@ export default function ForgotPasswordScreen() {
       <StatusBar style="dark" />
       <Text style={styles.intro}>
         {!isReset
-          ? `Enter the email you sign in with. We'll email you a ${CODE_LENGTH}-digit code.`
+          ? `Enter the email you sign in with. We'll email you a ${CODE_LENGTH}-digit OTP.`
           : requested
             ? `If this email has a MealMate account, we emailed it a ${CODE_LENGTH}-digit code. It works for 10 minutes. Can't find it? Check Spam.`
-            : 'Enter the code from the email, or the one the MealMate team gave you, and choose a new password.'}
+            : 'Enter the OTP from the email, or the one the MealMate team gave you, and choose a new password.'}
       </Text>
       {error && <Notice text={error} tone="danger" />}
       <Card entering={enter(0)} style={styles.card}>
@@ -93,7 +93,7 @@ export default function ForgotPasswordScreen() {
         />
         {isReset && (
           <>
-            <CodeField label="Code" value={code} onChangeText={setCode} />
+            <CodeField label="OTP" value={code} onChangeText={setCode} />
             <Field
               label="New password"
               placeholder="Min 8 characters"
@@ -105,13 +105,13 @@ export default function ForgotPasswordScreen() {
             />
           </>
         )}
-        <Button title={isReset ? 'Change password' : 'Send code'} disabled={!ready} loading={busy} onPress={submit} />
+        <Button title={isReset ? 'Change password' : 'Send OTP'} disabled={!ready} loading={busy} onPress={submit} />
       </Card>
       {isReset ? (
-        <ResendLink label="Send a new code" seconds={resendIn} disabled={!email.trim()} onPress={resend} />
+        <ResendLink label="Resend OTP" seconds={resendIn} disabled={!email.trim()} onPress={resend} />
       ) : (
         <Pressable onPress={() => setStep('reset')} hitSlop={8}>
-          <Text style={styles.link}>I already have a code</Text>
+          <Text style={styles.link}>I already have an OTP</Text>
         </Pressable>
       )}
     </FormScrollView>

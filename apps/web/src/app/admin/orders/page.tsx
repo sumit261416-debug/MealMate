@@ -6,7 +6,7 @@ import { adminFetch } from "@/lib/admin-api";
 import { formatDateTime, formatInrFromPaise } from "@/lib/format";
 import { useQueryState } from "@/lib/use-query-state";
 import { AdminListChrome } from "@/components/AdminListChrome";
-import { Badge, PageHeader, orderTone } from "@/components/ui";
+import { Badge, PageHeader, orderTone, humanize } from "@/components/ui";
 
 type OrderRow = {
   id: string;
@@ -93,7 +93,7 @@ function OrdersInner() {
                 "payment_failed",
               ].map((value) => (
                 <option key={value} value={value}>
-                  {value}
+                  {humanize(value)}
                 </option>
               ))}
             </select>

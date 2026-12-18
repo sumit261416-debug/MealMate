@@ -20,6 +20,8 @@ const base: AppConfig = {
   DATABASE_URL: "unused",
   JWT_SECRET: "x".repeat(32),
   CORS_ORIGINS: "",
+  DISH_PHOTO_MODEL: "unused",
+  GEMINI_MODEL: "unused",
   corsOrigins: [],
 };
 const razorpay: AppConfig = {
@@ -41,6 +43,8 @@ test("the payment page only sends people back into the app", () => {
   assert.ok(isAllowedReturnUrl("mealmate://payment-result", production));
   assert.ok(isAllowedReturnUrl("exp://127.0.0.1:8081/--/payment-result", base));
   assert.ok(!isAllowedReturnUrl("exp://127.0.0.1:8081/--/payment-result", production));
+  assert.ok(isAllowedReturnUrl("mealmate-test://payment-result", base));
+  assert.ok(!isAllowedReturnUrl("mealmate-test://payment-result", production));
   assert.ok(!isAllowedReturnUrl("https://example.com/", base));
   assert.ok(!isAllowedReturnUrl("javascript://alert(1)", base));
   assert.ok(!isAllowedReturnUrl(`mealmate://${"a".repeat(300)}`, base));

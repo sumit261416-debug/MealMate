@@ -81,7 +81,7 @@ export default function AuditPage() {
                     {row.entityId ? ` · ${row.entityId.slice(0, 8)}…` : ""}
                   </td>
                   <td>
-                    <code style={{ fontSize: "0.8rem" }}>
+                    <code className="mono audit-meta">
                       {row.metadata ? JSON.stringify(row.metadata) : "—"}
                     </code>
                   </td>
@@ -89,8 +89,10 @@ export default function AuditPage() {
               ))}
             </tbody>
           </table>
-          <p className="muted">Total: {data.total}</p>
-          <Pager page={page} total={data.total} onPage={setPage} />
+          <div className="list-footer">
+            <span className="muted">{data.total.toLocaleString("en-IN")} total</span>
+            <Pager page={page} total={data.total} onPage={setPage} />
+          </div>
         </div>
       )}
     </div>
