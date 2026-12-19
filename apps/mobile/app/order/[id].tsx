@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import Animated, { Easing, FadeIn, SlideInDown } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ActionList,
+  BottomSheet,
   Button,
   Card,
   colors,
@@ -596,7 +597,6 @@ function CancelSheet({
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }) {
-  const insets = useSafeAreaInsets();
   const [reason, setReason] = useState<string>();
   useEffect(() => {
     if (!visible) setReason(undefined);
@@ -606,46 +606,15 @@ function CancelSheet({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
-      <View style={styles.sheetRoot}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close}>
-          <View style={styles.backdrop} />
-        </Pressable>
-        <Animated.View
-          entering={SlideInDown.duration(280).easing(Easing.out(Easing.cubic))}
-          style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
-          <View style={styles.handle} />
-          <Text style={styles.sheetTitle}>Cancel this order?</Text>
-          <Text style={styles.muted}>Tell us why. It helps the kitchen plan better.</Text>
-
-          <View style={styles.reasonList}>
-            {CANCEL_REASONS.map((r) => {
-              const selected = reason === r;
-              return (
-                <Pressable
-                  key={r}
-                  onPress={() => setReason(r)}
-                  style={({ pressed }) => [styles.reasonRow, selected && styles.reasonRowSelected, pressed && { opacity: 0.7 }]}>
-                  <Ionicons
-                    name={selected ? 'radio-button-on' : 'radio-button-off'}
-                    size={20}
-                    color={selected ? colors.danger : colors.muted}
-                  />
-                  <Text style={[styles.reasonText, selected && styles.reasonTextSelected]}>{r}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <View style={styles.refundSummary}>
-            <Ionicons name={refundPaise > 0 ? 'wallet-outline' : 'checkmark-circle-outline'} size={18} color={colors.brand} />
-            <Text style={styles.refundSummaryText}>
-              {refundPaise > 0
-                ? `Full refund of ${rupees(refundPaise)} to your original payment method`
-                : 'Nothing has been charged for this order'}
-            </Text>
-          </View>
-
+    <BottomSheet
+      visible={visible}
+      onClose={close}
+      icon="close-circle-outline"
+      tone="danger"
+      title="Cancel this order?"
+      subtitle="Tell us why. It helps the kitchen plan better."
+      footer={
+        <>
           <Button
             title={refundPaise > 0 ? `Cancel & refund ${rupees(refundPaise)}` : 'Cancel order'}
             variant="danger"
@@ -654,9 +623,38 @@ function CancelSheet({
             onPress={() => reason && onConfirm(reason)}
           />
           <Button title="Keep my order" variant="ghost" disabled={busy} onPress={close} />
-        </Animated.View>
-      </View>
-    </Modal>
+        </>
+      }>
+      <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetBody} showsVerticalScrollIndicator={false}>
+        <View style={styles.reasonList}>
+          {CANCEL_REASONS.map((r) => {
+            const selected = reason === r;
+            return (
+              <Pressable
+                key={r}
+                onPress={() => setReason(r)}
+                style={({ pressed }) => [styles.reasonRow, selected && styles.reasonRowSelected, pressed && { opacity: 0.7 }]}>
+                <Ionicons
+                  name={selected ? 'radio-button-on' : 'radio-button-off'}
+                  size={20}
+                  color={selected ? colors.danger : colors.muted}
+                />
+                <Text style={[styles.reasonText, selected && styles.reasonTextSelected]}>{r}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.refundSummary}>
+          <Ionicons name={refundPaise > 0 ? 'wallet-outline' : 'checkmark-circle-outline'} size={18} color={colors.brand} />
+          <Text style={styles.refundSummaryText}>
+            {refundPaise > 0
+              ? `Full refund of ${rupees(refundPaise)} to your original payment method`
+              : 'Nothing has been charged for this order'}
+          </Text>
+        </View>
+      </ScrollView>
+    </BottomSheet>
   );
 }
 
@@ -712,6 +710,8 @@ function BillRow({ label, value }: { label: string; value: number }) {
 }
 
 const styles = StyleSheet.create({
+  sheetScroll: { flexGrow: 0 },
+  sheetBody: { paddingTop: 14, gap: 12 },
   screen: { flex: 1, backgroundColor: colors.bg },
   scroll: { flex: 1 },
   content: { padding: 16, gap: 14 },
@@ -915,19 +915,7 @@ const styles = StyleSheet.create({
   barSmall: { paddingHorizontal: 18 },
 
   // Cancel sheet
-  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(11, 30, 20, 0.45)' },
-  sheet: {
-    backgroundColor: colors.card,
-    borderTopLeftRadius: radius.lg + 8,
-    borderTopRightRadius: radius.lg + 8,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    gap: 10,
-  },
-  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.line, marginBottom: 6 },
-  sheetTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
-  reasonList: { gap: 8, marginTop: 4 },
+  reasonList: { gap: 8 },
   reasonRow: {
     flexDirection: 'row',
     alignItems: 'center',

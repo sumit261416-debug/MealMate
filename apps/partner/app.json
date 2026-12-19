@@ -24,7 +24,6 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "blockedPermissions": [
-        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
@@ -45,7 +44,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "MealMate Partner opens your photos so you can upload dish photos, your licence and ID proof."
+          "photosPermission": "MealMate Partner opens your photos so you can upload dish photos, your menu card, your licence and ID proof.",
+          "cameraPermission": "MealMate Partner uses the camera to photograph your menu card and dishes."
         }
       ],
       [
@@ -60,7 +60,8 @@
         {
           "icon": "./assets/android-icon-monochrome.png",
           "color": "#e8850c",
-          "defaultChannel": "orders"
+          "defaultChannel": "orders",
+          "sounds": ["./assets/sounds/new_order.wav", "./assets/sounds/new_plan.wav", "./assets/sounds/order_cancelled.wav"]
         }
       ],
       "expo-image"

@@ -1,7 +1,15 @@
 import { router, Stack, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { AnimatedSplash, colors, SheetProvider, themedHeaders, usePushNotifications, type PushData } from '@mealmate/ui';
+import {
+  AnimatedSplash,
+  colors,
+  configureVoiceAlerts,
+  SheetProvider,
+  themedHeaders,
+  usePushNotifications,
+  type PushData,
+} from '@mealmate/ui';
 import { Platform } from 'react-native';
 
 import { apiFetch } from '@/lib/api';
@@ -32,19 +40,30 @@ export default function RootLayout() {
 // A screen opened from a link or notification has nothing behind it, so close to the home tab.
 const headers = themedHeaders(() => (router.canGoBack() ? router.back() : router.replace('/')));
 
+// "Naya order aaya hai": on by default for kitchens, so a new order isn't missed. Names match assets/sounds.
+configureVoiceAlerts({
+  defaultOn: true,
+  sounds: [
+    { name: 'new_order', label: 'New orders (voice)' },
+    { name: 'new_plan', label: 'New meal plans (voice)' },
+    { name: 'order_cancelled', label: 'Cancelled orders (voice)' },
+  ],
+});
+
 /** A tapped notification opens the orders list, the dashboard or the menu. */
 function openNotification(data: PushData) {
   if (data.url === '/orders' || data.url === '/' || data.url === '/menu') router.navigate(data.url as Href);
+  else if (data.url === '/subscriptions') router.push('/subscriptions');
 }
 
 function RootNavigator() {
   const { token } = useSession();
   usePushNotifications({
     signedIn: !!token,
-    register: (pushToken) =>
+    register: (pushToken, { voiceAlerts }) =>
       apiFetch(
         '/push/devices',
-        { method: 'POST', body: JSON.stringify({ token: pushToken, app: 'partner', platform: Platform.OS }) },
+        { method: 'POST', body: JSON.stringify({ token: pushToken, app: 'partner', platform: Platform.OS, voiceAlerts }) },
         token,
       ),
     onOpen: openNotification,
@@ -63,8 +82,10 @@ function RootNavigator() {
     >
       <Stack.Protected guard={!!token}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="subscriptions" options={{ title: 'Subscriptions' }} />
+        <Stack.Screen name="subscriptions" options={{ title: 'Meal plans' }} />
+        <Stack.Screen name="plan-settings" options={{ title: 'Plan settings' }} />
         <Stack.Screen name="add-item" options={{ title: 'New dish', presentation: 'modal', ...headers.close }} />
+        <Stack.Screen name="scan-menu" options={{ title: 'Scan menu card', presentation: 'modal', ...headers.close }} />
       </Stack.Protected>
       <Stack.Protected guard={!token}>
         <Stack.Screen name="login" options={{ headerShown: false, animation: 'fade' }} />

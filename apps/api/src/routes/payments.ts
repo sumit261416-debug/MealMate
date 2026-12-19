@@ -34,21 +34,48 @@ export function createPaymentsRouter(config: AppConfig): Router {
               customer: { select: { fullName: true, email: true, phone: true } },
             },
           },
+          subscription: {
+            select: {
+              id: true,
+              status: true,
+              mealsTotal: true,
+              mealSlot: true,
+              partner: { select: { businessName: true } },
+              customer: { select: { fullName: true, email: true, phone: true } },
+            },
+          },
         },
       });
-      if (!payment?.order) throw new AppError(404, "This payment was not found.", "NOT_FOUND");
-      const order = payment.order;
+      // What is being paid for: an order, or a meal plan.
+      const target = payment?.order
+        ? {
+            id: payment.order.id,
+            payable: UNPAID_ORDER_STATUSES.includes(payment.order.status),
+            kitchen: payment.order.partner.businessName,
+            customer: payment.order.customer,
+            label: `Order #${payment.order.id.slice(-6).toUpperCase()}`,
+          }
+        : payment?.subscription
+          ? {
+              id: payment.subscription.id,
+              payable: payment.subscription.status === "pending_payment",
+              kitchen: payment.subscription.partner.businessName,
+              customer: payment.subscription.customer,
+              label: `${payment.subscription.mealsTotal}-meal ${payment.subscription.mealSlot} plan`,
+            }
+          : null;
+      if (!payment || !target) throw new AppError(404, "This payment was not found.", "NOT_FOUND");
 
-      if (payment.status === "succeeded") return res.redirect(303, returnLink(returnUrl, order.id, "success"));
-      if (!UNPAID_ORDER_STATUSES.includes(order.status)) {
-        return res.redirect(303, returnLink(returnUrl, order.id, "cancelled"));
+      if (payment.status === "succeeded") return res.redirect(303, returnLink(returnUrl, target.id, "success"));
+      if (!target.payable) {
+        return res.redirect(303, returnLink(returnUrl, target.id, "cancelled"));
       }
 
       const summary = {
         amount: `₹${(payment.amountPaise / 100).toFixed(payment.amountPaise % 100 ? 2 : 0)}`,
-        orderNo: order.id.slice(-6).toUpperCase(),
-        kitchen: order.partner.businessName,
-        cancelUrl: returnLink(returnUrl, order.id, "cancelled"),
+        orderNo: target.label,
+        kitchen: target.kitchen,
+        cancelUrl: returnLink(returnUrl, target.id, "cancelled"),
         callbackPath: req.originalUrl.split("?")[0].replace("/checkout/", "/callback/"),
       };
 
@@ -62,11 +89,11 @@ export function createPaymentsRouter(config: AppConfig): Router {
           amount: payment.amountPaise,
           currency: payment.currency,
           name: "MealMate",
-          description: `Order #${summary.orderNo} · ${summary.kitchen}`,
+          description: `${summary.orderNo} · ${summary.kitchen}`,
           prefill: {
-            name: order.customer.fullName ?? undefined,
-            email: order.customer.email ?? undefined,
-            contact: order.customer.phone ?? undefined,
+            name: target.customer.fullName ?? undefined,
+            email: target.customer.email ?? undefined,
+            contact: target.customer.phone ?? undefined,
           },
           theme: { color: "#0f7a4c" },
         });
@@ -88,7 +115,8 @@ export function createPaymentsRouter(config: AppConfig): Router {
       try {
         const { paymentId, returnUrl } = await verifyCheckoutToken(req.params.token, config.JWT_SECRET);
         const payment = await prisma.payment.findUnique({ where: { id: paymentId } });
-        if (!payment?.orderId) throw new AppError(404, "This payment was not found.", "NOT_FOUND");
+        const targetId = payment?.orderId ?? payment?.subscriptionId;
+        if (!payment || !targetId) throw new AppError(404, "This payment was not found.", "NOT_FOUND");
         const body = (req.body ?? {}) as Record<string, string | undefined>;
         let result: PaymentResult = "cancelled";
 
@@ -134,7 +162,7 @@ export function createPaymentsRouter(config: AppConfig): Router {
         // Report what was recorded, e.g. a repeated post after the payment already succeeded.
         const final = await prisma.payment.findUnique({ where: { id: payment.id }, select: { status: true } });
         if (final?.status === "succeeded") result = "success";
-        res.redirect(303, returnLink(returnUrl, payment.orderId, result));
+        res.redirect(303, returnLink(returnUrl, targetId, result));
       } catch (error) {
         sendErrorPage(res, error);
       }
@@ -240,7 +268,7 @@ function page(res: Response, nonce: string, title: string, body: string, csp: st
 function orderLines(summary: Summary) {
   return `<p class="brand">MealMate</p>
     <p class="amount">${escapeHtml(summary.amount)}</p>
-    <p class="muted">Order #${escapeHtml(summary.orderNo)} · ${escapeHtml(summary.kitchen)}</p>`;
+    <p class="muted">${escapeHtml(summary.orderNo)} · ${escapeHtml(summary.kitchen)}</p>`;
 }
 
 function sendRazorpayPage(res: Response, summary: Summary, options: Record<string, unknown>) {

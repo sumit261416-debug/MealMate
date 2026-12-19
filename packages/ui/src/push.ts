@@ -1,5 +1,7 @@
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
+import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 
@@ -14,7 +16,7 @@ import { colors } from './theme';
  */
 
 /** What the API puts on every notification. `url` is the screen to open when it is tapped. */
-export type PushData = { type?: string; orderId?: string; ticketId?: string; url?: string };
+export type PushData = { type?: string; orderId?: string; ticketId?: string; url?: string; speak?: string };
 
 /** The Android channel the API sends to; created before asking for permission. */
 export const PUSH_CHANNEL_ID = 'orders';
@@ -22,15 +24,52 @@ export const PUSH_CHANNEL_ID = 'orders';
 export const pushSupported =
   Platform.OS !== 'web' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 
+// ---------- Voice alerts ----------
+//
+// Important notifications can be spoken. When the app is closed the phone plays a recorded line that
+// ships in the app (assets/sounds/<name>.wav, on its own Android channel `voice_<name>`); while it is open
+// the app reads the full message aloud (`speak` in the data). The API only does either for phones that
+// registered with voice alerts on.
+
+/** A recorded alert bundled in the app; `label` is the channel name shown in Android's notification settings. */
+export type VoiceAlertSound = { name: string; label: string };
+
+let voiceConfig: { sounds: VoiceAlertSound[]; defaultOn: boolean } | null = null;
+let voiceOn: boolean | null = null;
+const voiceListeners = new Set<(on: boolean) => void>();
+const VOICE_KEY = 'mealmate.voice-alerts';
+
+/** Called once by each app, at startup, with the sounds it ships and whether voice is on until changed. */
+export function configureVoiceAlerts(config: { sounds: VoiceAlertSound[]; defaultOn: boolean }) {
+  voiceConfig = config;
+}
+
+function voiceEnabled(): boolean {
+  if (!voiceConfig || Platform.OS === 'web') return false;
+  if (voiceOn === null) {
+    const saved = SecureStore.getItem(VOICE_KEY);
+    voiceOn = saved === null ? voiceConfig.defaultOn : saved === '1';
+  }
+  return voiceOn;
+}
+
+function say(text: string) {
+  Speech.speak(text, { language: 'hi-IN', rate: 0.95 });
+}
+
 if (Platform.OS !== 'web') {
-  // While the app is open, notifications still show as a banner, with sound.
+  // While the app is open, notifications still show as a banner, with sound, or read aloud with voice alerts on.
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (notification) => {
+      const speak = voiceEnabled() ? dataOf(notification).speak : undefined;
+      if (speak) say(speak);
+      return {
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: !speak,
+        shouldSetBadge: false,
+      };
+    },
   });
 }
 
@@ -44,6 +83,15 @@ async function ensureChannel() {
     lightColor: colors.brand,
     sound: 'default',
   });
+  for (const sound of voiceConfig?.sounds ?? []) {
+    await Notifications.setNotificationChannelAsync(`voice_${sound.name}`, {
+      name: sound.label,
+      importance: Notifications.AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 150, 250],
+      lightColor: colors.brand,
+      sound: `${sound.name}.wav`,
+    });
+  }
 }
 
 export type PushPermission = 'granted' | 'denied' | 'undetermined' | 'unsupported';
@@ -78,8 +126,10 @@ export async function getPushToken({ ask }: { ask: boolean }): Promise<string | 
 }
 
 /** How the signed-in app sends a token to the API, and the token it registered (to unregister it on sign-out). */
-let registerToken: ((token: string) => Promise<unknown>) | null = null;
+export type RegisterPush = (token: string, options: { voiceAlerts: boolean }) => Promise<unknown>;
+let registerToken: RegisterPush | null = null;
 let registeredToken: string | null = null;
+let registeredVoice: boolean | null = null;
 let knownPermission: PushPermission | null = null;
 const permissionListeners = new Set<(permission: PushPermission) => void>();
 
@@ -105,9 +155,12 @@ async function runSync(ask: boolean) {
     const token = await getPushToken({ ask });
     knownPermission = await getPushPermission();
     permissionListeners.forEach((listener) => listener(knownPermission!));
-    if (!token || !register || registerToken !== register || token === registeredToken) return;
-    await register(token);
+    const voiceAlerts = voiceEnabled();
+    if (!token || !register || registerToken !== register) return;
+    if (token === registeredToken && voiceAlerts === registeredVoice) return;
+    await register(token, { voiceAlerts });
     registeredToken = token;
+    registeredVoice = voiceAlerts;
   } catch (error) {
     console.warn('Could not turn on push notifications', error);
   }
@@ -135,8 +188,8 @@ export function usePushNotifications({
   onOpen,
 }: {
   signedIn: boolean;
-  /** Sends the token to the API (POST /v1/push/devices). */
-  register: (token: string) => Promise<unknown>;
+  /** Sends the token to the API (POST /v1/push/devices), with whether this phone wants voice alerts. */
+  register: RegisterPush;
   onOpen: (data: PushData) => void;
 }) {
   const openRef = useRef(onOpen);
@@ -214,4 +267,31 @@ export function usePushReceived(listener: (data: PushData) => void) {
     );
     return () => received.remove();
   }, []);
+}
+
+/**
+ * For a settings switch: whether important notifications are spoken on this phone. Turning it on says a
+ * short sample, so people hear what it sounds like, and tells the API (it picks the sound per phone).
+ */
+export function useVoiceAlerts() {
+  const [enabled, setState] = useState(voiceEnabled);
+
+  useEffect(() => {
+    voiceListeners.add(setState);
+    return () => {
+      voiceListeners.delete(setState);
+    };
+  }, []);
+
+  const setEnabled = useCallback(async (on: boolean) => {
+    voiceOn = on;
+    voiceListeners.forEach((listener) => listener(on));
+    await SecureStore.setItemAsync(VOICE_KEY, on ? '1' : '0').catch(() => undefined);
+    if (on) say('वॉइस अलर्ट चालू हो गए हैं। ज़रूरी नोटिफिकेशन अब बोलकर बताए जाएंगे।');
+    else Speech.stop();
+    // A sync already under way may have sent the old choice: send again after it.
+    await (syncing ?? Promise.resolve()).then(() => syncPush(false));
+  }, []);
+
+  return { supported: pushSupported && !!voiceConfig, enabled, setEnabled };
 }

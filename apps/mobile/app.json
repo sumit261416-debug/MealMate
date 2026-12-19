@@ -60,7 +60,8 @@
         {
           "icon": "./assets/images/android-icon-monochrome.png",
           "color": "#0b5a39",
-          "defaultChannel": "orders"
+          "defaultChannel": "orders",
+          "sounds": ["./assets/sounds/order_accepted.wav", "./assets/sounds/on_the_way.wav", "./assets/sounds/delivered.wav"]
         }
       ],
       "expo-image"

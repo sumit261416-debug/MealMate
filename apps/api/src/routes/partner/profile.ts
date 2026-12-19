@@ -103,7 +103,7 @@ export function createPartnerProfileRouter(): Router {
     try {
       const partner = req.authPartner!;
       const userId = req.authUser!.id;
-      const [documents, photos, orderCount, activeOrderCount] = await Promise.all([
+      const [documents, photos, orderCount, activeOrderCount, planCount, livePlanCount] = await Promise.all([
         prisma.partnerDocument.findMany({ where: { partnerId: partner.id }, select: { storageKey: true } }),
         prisma.menuItem.findMany({
           where: { menu: { partnerId: partner.id }, imageKey: { not: null } },
@@ -111,15 +111,22 @@ export function createPartnerProfileRouter(): Router {
         }),
         prisma.order.count({ where: { partnerId: partner.id } }),
         prisma.order.count({ where: { partnerId: partner.id, status: { in: ACTIVE_ORDER_STATUSES } } }),
+        prisma.subscription.count({ where: { partnerId: partner.id } }),
+        prisma.subscription.count({ where: { partnerId: partner.id, status: { in: ["active", "paused"] } } }),
       ]);
       if (activeOrderCount > 0) {
         throw new AppError(400, "Complete your orders in progress before deleting your account.", "ACTIVE_ORDERS");
+      }
+      if (livePlanCount > 0) {
+        throw new AppError(400, "Finish your customers' running meal plans before deleting your account.", "ACTIVE_PLANS");
       }
 
       // Password reset requests would otherwise block deleting the user.
       await prisma.supportTicket.deleteMany({ where: { requesterId: userId, subject: RESET_TICKET_SUBJECT.partner } });
       await prisma.otpCode.deleteMany({ where: { purpose: "password_reset", target: userId } });
-      if (orderCount === 0) {
+      // Order and plan history keeps the kitchen's row.
+      const hasHistory = orderCount + planCount > 0;
+      if (!hasHistory) {
         await prisma.user.delete({ where: { id: userId } });
       } else {
         await prisma.$transaction([
@@ -147,11 +154,11 @@ export function createPartnerProfileRouter(): Router {
       photos.forEach((photo) => removeDishPhotoFile(photo.imageKey));
 
       await writeAuditLog({
-        actorId: orderCount === 0 ? null : userId,
+        actorId: hasHistory ? userId : null,
         action: "partner.account_deleted",
         entityType: "kitchen_partner",
         entityId: partner.id,
-        metadata: { erased: orderCount === 0 ? "account" : "personal_data", orderCount },
+        metadata: { erased: hasHistory ? "personal_data" : "account", orderCount, planCount },
         ip: req.ip,
       });
 

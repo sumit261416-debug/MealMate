@@ -15,6 +15,7 @@ import {
   Tap,
   useSheet,
   usePushPermission,
+  useVoiceAlerts,
   type IconName,
 } from '@mealmate/ui';
 import { AddAddressModal } from '@/components/AddAddressModal';
@@ -39,6 +40,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const alert = useSheet();
   const notifications = usePushPermission();
+  const voice = useVoiceAlerts();
   const [me, setMe] = useState<Me>();
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [stats, setStats] = useState<{ orders: number; plans: number }>();
@@ -55,7 +57,9 @@ export default function ProfileScreen() {
       // Counts for the header; the screen doesn't wait for them.
       void Promise.all([
         CustomerService.getOrders().catch(() => []),
-        CustomerService.getSubscriptions().catch(() => []),
+        CustomerService.getPlans()
+          .then((overview) => overview.plans)
+          .catch(() => []),
       ]).then(([orders, plans]) =>
         setStats({
           orders: orders.filter((o) => o.status === 'delivered').length,
@@ -302,6 +306,18 @@ export default function ProfileScreen() {
                       onPress: () => (notificationsOn ? Linking.openSettings() : notifications.enable()),
                     },
                   ]),
+              ...(voice.supported
+                ? [
+                    {
+                      icon: 'volume-high-outline' as const,
+                      title: 'Voice alerts',
+                      subtitle: voice.enabled
+                        ? 'On · "Aapka khana raste mein hai" bolkar batayega'
+                        : 'Off · order updates bolkar sunne ke liye on karein',
+                      toggle: { value: voice.enabled, onChange: (on: boolean) => void voice.setEnabled(on) },
+                    },
+                  ]
+                : []),
               {
                 icon: 'log-out-outline',
                 title: 'Sign out',

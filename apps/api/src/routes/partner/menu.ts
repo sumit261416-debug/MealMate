@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AppConfig } from "../../config.js";
 import { writeAuditLog } from "../../lib/audit.js";
 import { readDishPhoto } from "../../lib/dish-photo-details.js";
+import { MAX_CARD_DISHES, readMenuCard } from "../../lib/menu-card.js";
 import {
   apiOrigin,
   detectPhoto,
@@ -27,6 +28,14 @@ export const createItemSchema = z.object({
   allergens: z.string().max(150).optional(),
   dailyCapacity: z.coerce.number().int().min(1).max(1000).optional(),
   isAvailable: z.boolean().default(true),
+});
+
+/** Dishes the partner kept after reviewing what was read from their menu card. */
+export const bulkItemsSchema = z.object({
+  items: z
+    .array(createItemSchema.omit({ menuId: true, dailyCapacity: true, isAvailable: true }))
+    .min(1, "Pick at least one dish")
+    .max(MAX_CARD_DISHES),
 });
 
 export const updateItemSchema = z.object({
@@ -86,6 +95,92 @@ export function createPartnerMenuRouter(config: AppConfig): Router {
         throw new AppError(400, "This photo couldn't be read. Try another one.", "INVALID_PHOTO");
       }
       res.json(await readDishPhoto(config, photo, kind));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // A whole menu card is a bigger AI request than one dish photo.
+  const menuCardLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 10,
+    keyGenerator: (req) => req.authPartner!.id,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many menus read this hour. Try again later.", code: "RATE_LIMITED" },
+  });
+
+  // Reads every dish and price from a photo of the kitchen's menu card. Saves nothing: the partner
+  // reviews the list, then adds the dishes with POST /items/bulk.
+  router.post("/items/menu-card", menuCardLimiter, async (req, res) => {
+    try {
+      await parsePhotoUpload(req, res);
+      const file = req.file;
+      const kind = file && detectPhoto(file.buffer);
+      if (!file || !kind) {
+        throw new AppError(400, "Upload a JPG or PNG photo", "INVALID_PHOTO");
+      }
+      const photo = stripPhotoMetadata(file.buffer, kind);
+      if (!photo) {
+        throw new AppError(400, "This photo couldn't be read. Try another one.", "INVALID_PHOTO");
+      }
+      const [dishes, existing] = await Promise.all([
+        readMenuCard(config, photo, kind),
+        prisma.menuItem.findMany({ where: { menu: { partnerId: req.authPartner!.id } }, select: { name: true } }),
+      ]);
+      const have = new Set(existing.map((item) => item.name.trim().toLowerCase()));
+      res.json({ dishes: dishes.map((dish) => ({ ...dish, alreadyOnMenu: have.has(dish.name.toLowerCase()) })) });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // Adds many dishes at once (from a menu card), without photos; those can be added to each dish later.
+  router.post("/items/bulk", async (req, res) => {
+    try {
+      const partnerId = req.authPartner!.id;
+      const { items } = bulkItemsSchema.parse(req.body);
+      const menu =
+        (await prisma.menu.findFirst({ where: { partnerId }, orderBy: { createdAt: "asc" } })) ??
+        (await prisma.menu.create({
+          data: { partnerId, title: `${req.authPartner!.businessName} Daily Menu`, isPublished: false },
+        }));
+      const existing = await prisma.menuItem.findMany({ where: { menu: { partnerId } }, select: { name: true } });
+      const have = new Set(existing.map((item) => item.name.trim().toLowerCase()));
+      const fresh = items.filter((item) => {
+        const key = item.name.trim().toLowerCase();
+        if (have.has(key)) return false;
+        have.add(key);
+        return true;
+      });
+      const created = await prisma.$transaction(
+        fresh.map((item) =>
+          prisma.menuItem.create({
+            data: {
+              menuId: menu.id,
+              name: item.name.trim(),
+              description: item.description?.trim() || null,
+              pricePaise: item.pricePaise,
+              isVeg: item.isVeg,
+              allergens: item.allergens?.trim() || null,
+            },
+          }),
+        ),
+      );
+      await writeAuditLog({
+        actorId: req.authUser!.id,
+        action: "partner.menu_items.imported",
+        entityType: "menu",
+        entityId: menu.id,
+        metadata: { partnerId, added: created.length, skippedDuplicates: items.length - created.length },
+        ip: req.ip,
+      });
+      const origin = apiOrigin(req);
+      res.status(201).json({
+        added: created.length,
+        skipped: items.length - created.length,
+        items: created.map((item) => withImageUrl(item, origin)),
+      });
     } catch (error) {
       sendError(res, error);
     }

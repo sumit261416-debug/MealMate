@@ -14,9 +14,11 @@ import * as serviceConfig from "../routes/admin/service-config.js";
 import * as support from "../routes/admin/support.js";
 import * as auth from "../routes/auth.js";
 import * as customer from "../routes/customer/index.js";
+import * as customerPlans from "../routes/customer/plans.js";
 import * as kitchenMenu from "../routes/partner/menu.js";
 import * as kitchenOrders from "../routes/partner/orders.js";
 import * as kitchenProfile from "../routes/partner/profile.js";
+import * as kitchenPlans from "../routes/partner/subscriptions.js";
 import * as push from "../routes/push.js";
 import {
   arr,
@@ -59,6 +61,39 @@ type Operation = {
 const ID = "cmexampleid00000000000001";
 
 // --- Shared response shapes -------------------------------------------------
+
+const slotEnum: Schema = { type: "string", enum: ["breakfast", "lunch", "dinner"] };
+const planQuote = obj({ planType: str, meals: int, mealPricePaise: paise, totalPaise: paise, savingsPaise: paise });
+const planSettings = obj({
+  offersPlans: bool,
+  planMealPricePaise: paise,
+  planThali: nullable(str),
+  planSlots: arr(slotEnum),
+  limits: obj({ minPaise: paise, maxPaise: paise }),
+  options: arr(planQuote),
+});
+const mealPlan = obj({
+  id: str,
+  status: str,
+  planType: str,
+  mealSlot: slotEnum,
+  slotName: str,
+  mealsTotal: int,
+  mealsRemaining: int,
+  mealsDelivered: int,
+  mealsSkipped: int,
+  mealPricePaise: paise,
+  pricePaise: paise,
+  startDate: str,
+  endDate: nullable(str),
+  notes: nullable(str),
+  createdAt: date,
+  kitchen: obj({ id: str, businessName: str, contactPhone: nullable(str) }),
+  address: nullable(obj({ id: str, pgName: nullable(str), roomFlat: nullable(str), line1: str, landmark: nullable(str) })),
+  meals: arr(obj({ id: str, date: str, status: str, changeable: bool, cutoffAt: date })),
+  nextMeal: nullable(obj({ id: str, date: str, status: str, changeable: bool, cutoffAt: date })),
+  refundablePaise: paise,
+});
 
 const success = obj({ success: bool });
 const OTP_SENT = obj({ codeSent: bool, expiresInMinutes: int, resendInSeconds: int });
@@ -305,7 +340,7 @@ export const operations: Record<string, Operation> = {
     summary: "Register this phone for push notifications",
     description:
       "Call after sign-in and on every app launch with the Expo push token from `getExpoPushTokenAsync`. `app` is the app asking: customer accounts get order, refund and support updates; kitchen accounts get new and cancelled orders, approval and menu updates. A token already registered moves to the signed-in account. Tapping a notification opens `data.url` in the app.",
-    body: [push.registerSchema, { token: "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]", app: "customer", platform: "ios" }],
+    body: [push.registerSchema, { token: "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]", app: "customer", platform: "ios", voiceAlerts: true }],
     status: 201,
     response: success,
     errors: { 403: "`FORBIDDEN`: the account doesn't have that app's role" },
@@ -340,6 +375,7 @@ export const operations: Record<string, Operation> = {
         extend(pick("KitchenPartner", "id", "businessName", "offersDelivery", "offersPickup"), {
           menus: arr(menuWithItems),
           distanceMeters: int,
+          plans: nullable(obj({ thali: nullable(str), slots: arr(slotEnum), options: arr(planQuote) })),
         }),
       ),
     }),
@@ -498,22 +534,94 @@ export const operations: Record<string, Operation> = {
     response: obj({ ok: bool }),
     errors: { 400: "`INVALID_SIGNATURE`", 500: "`WEBHOOK_FAILED`: Razorpay retries" },
   },
+  "GET /v1/customer/plans": {
+    tag: "Customer: meal plans",
+    summary: "List my meal plans, with each day's meal",
+    description:
+      "`slots` gives each meal's first open day (for a new plan's start date) and when a day's meal can still be skipped. Unpaid plans older than 30 minutes are dropped.",
+    response: obj({
+      plans: arr(mealPlan),
+      slots: arr(obj({ code: slotEnum, displayName: str, firstDate: str, changesUntil: str })),
+      maxStartDays: int,
+    }),
+  },
+  "POST /v1/customer/plans": {
+    tag: "Customer: meal plans",
+    summary: "Choose a meal plan (it starts once paid)",
+    description:
+      "`weekly` is 7 daily meals at the kitchen's plan price and `monthly` 30 meals, 10% cheaper. Then pay with `POST /v1/customer/plans/{id}/pay`.",
+    body: [
+      customerPlans.createPlanSchema,
+      { partnerId: ID, addressId: ID, planType: "weekly", mealSlot: "lunch", startDate: "2026-12-20" },
+    ],
+    status: 201,
+    response: mealPlan,
+    errors: {
+      400: "`OUT_OF_RANGE`, `PLANS_UNAVAILABLE`, `INVALID_MEAL_SLOT`, `INVALID_START_DATE`, `INVALID_ADDRESS`",
+      409: "`PLAN_EXISTS`: a running plan for that meal",
+      503: "`PAYMENTS_UNAVAILABLE`",
+    },
+  },
+  "POST /v1/customer/plans/{id}/pay": {
+    tag: "Customer: meal plans",
+    summary: "Start paying for a plan",
+    description: "Open `checkoutPath` on the API in a browser, as for orders.",
+    body: [customer.startPaymentSchema, { returnUrl: "mealmate://payment-result" }],
+    response: obj({ paymentId: str, provider: str, checkoutPath: str }),
+    errors: { 409: "`ALREADY_PAID`, `PLAN_NOT_PAYABLE`" },
+  },
+  "GET /v1/customer/plans/{id}/payment": {
+    tag: "Customer: meal plans",
+    summary: "Where a plan's payment stands",
+    response: obj({ planStatus: str, paymentStatus: nullable(str) }),
+  },
+  "POST /v1/customer/plans/{id}/skip": {
+    tag: "Customer: meal plans",
+    summary: "Skip one day (a day is added at the end)",
+    body: [customerPlans.planDaySchema, { date: "2026-12-20" }],
+    response: mealPlan,
+    errors: { 400: "`PAST_CUTOFF`, `NO_MEAL`, `PLAN_NOT_ACTIVE`" },
+  },
+  "POST /v1/customer/plans/{id}/unskip": {
+    tag: "Customer: meal plans",
+    summary: "Bring back a skipped day",
+    body: [customerPlans.planDaySchema, { date: "2026-12-20" }],
+    response: mealPlan,
+    errors: { 400: "`PAST_CUTOFF`, `NOT_SKIPPED`" },
+  },
+  "POST /v1/customer/plans/{id}/pause": {
+    tag: "Customer: meal plans",
+    summary: "Pause a plan from the next open day",
+    response: mealPlan,
+  },
+  "POST /v1/customer/plans/{id}/resume": {
+    tag: "Customer: meal plans",
+    summary: "Resume a paused plan from the next open day",
+    response: mealPlan,
+  },
+  "POST /v1/customer/plans/{id}/cancel": {
+    tag: "Customer: meal plans",
+    summary: "Cancel a plan",
+    description: "Meals not yet cooked are refunded to the original payment method by the support team (a ticket is opened).",
+    body: [customerPlans.cancelPlanSchema, { reason: "Moving out of the PG" }],
+    response: obj({ refundPaise: paise }),
+    errors: { 400: "`PLAN_ENDED`" },
+  },
   "GET /v1/customer/subscriptions": {
-    tag: "Customer: orders",
-    summary: "List my meal plans",
+    tag: "Customer: meal plans",
+    summary: "List my meal plans (older app versions)",
     response: arr(ref("Subscription")),
   },
   "POST /v1/customer/subscriptions": {
-    tag: "Customer: orders",
-    summary: "Start a meal plan",
-    description: "`weekly` is 7 meals and `monthly` is 30, at ₹99 a meal.",
+    tag: "Customer: meal plans",
+    summary: "Retired: start a meal plan (older app versions)",
+    description: "Always answers 410 `APP_UPDATE_REQUIRED`. Plans are bought with `POST /v1/customer/plans`.",
     body: [
       customer.createSubscriptionSchema,
       { partnerId: ID, addressId: ID, mealSlotId: ID, planType: "weekly", startDate: "2026-12-05" },
     ],
-    status: 201,
-    response: ref("Subscription"),
-    errors: { 404: "`PARTNER_NOT_FOUND`" },
+    status: 410,
+    response: obj({ error: str, code: str }),
   },
   "GET /v1/customer/content": {
     tag: "Customer: account",
@@ -666,12 +774,63 @@ export const operations: Record<string, Operation> = {
     },
   },
   "GET /v1/partner/subscriptions": {
-    tag: "Partner: orders",
+    tag: "Partner: meal plans",
     summary: "List meal plans bought from my kitchen",
     response: obj({
       summary: obj({ activeCount: int, pausedCount: int, totalRemainingMeals: int }),
       items: arr(extend(ref("Subscription"), { customer: pick("User", "id", "fullName", "phone") })),
     }),
+  },
+  "GET /v1/partner/subscriptions/deliveries": {
+    tag: "Partner: meal plans",
+    summary: "Plan meals to cook and deliver on a day, by meal",
+    params: { date: "YYYY-MM-DD, today by default" },
+    response: obj({
+      date: str,
+      today: str,
+      counts: obj({ toCook: int, delivered: int, skipped: int }),
+      slots: arr(
+        obj({
+          code: slotEnum,
+          displayName: str,
+          final: bool,
+          skipped: int,
+          meals: arr(
+            obj({
+              id: str,
+              status: str,
+              allowedTransitions: arr(str),
+              customer: obj({ fullName: nullable(str), phone: nullable(str) }),
+              address: nullable(obj({ pgName: nullable(str), roomFlat: nullable(str), line1: str })),
+              notes: nullable(str),
+              mealsRemaining: int,
+              mealsTotal: int,
+            }),
+          ),
+        }),
+      ),
+    }),
+  },
+  "PATCH /v1/partner/subscriptions/meals/{id}": {
+    tag: "Partner: meal plans",
+    summary: "Mark a plan meal out for delivery, delivered or missed",
+    body: [kitchenPlans.updatePlanMealSchema, { status: "delivered" }],
+    response: obj({ id: str, status: str }),
+    errors: { 400: "`NOT_TODAY`, `INVALID_TRANSITION`", 409: "`CONFLICT`" },
+  },
+  "GET /v1/partner/subscriptions/settings": {
+    tag: "Partner: meal plans",
+    summary: "Get my meal plan settings and prices",
+    response: planSettings,
+  },
+  "PUT /v1/partner/subscriptions/settings": {
+    tag: "Partner: meal plans",
+    summary: "Sell meal plans, and set their price and meals",
+    body: [
+      kitchenPlans.planSettingsSchema,
+      { offersPlans: true, planMealPricePaise: 9900, planThali: "2 sabzi, dal, 4 rotis, rice", planSlots: ["lunch", "dinner"] },
+    ],
+    response: planSettings,
   },
   "GET /v1/partner/payouts": {
     tag: "Partner: orders",
@@ -750,6 +909,48 @@ export const operations: Record<string, Operation> = {
         content: { "multipart/form-data": { schema: obj({ photo: { type: "string", format: "binary" } }) } },
       },
     },
+  },
+  "POST /v1/partner/menu/items/menu-card": {
+    tag: "Partner: menu",
+    summary: "Read every dish and price from a photo of my menu card",
+    description:
+      "An AI model (as for dish photos) lists the dishes on a printed, board or handwritten menu, with their prices. Nothing is saved: the partner reviews the list and adds the dishes with `POST /v1/partner/menu/items/bulk`. `alreadyOnMenu` marks names the kitchen already has. 10 menus an hour per kitchen.",
+    response: obj({
+      dishes: arr(
+        obj({
+          name: str,
+          description: nullable(str),
+          pricePaise: nullable({ ...int, description: "As printed; null when the card shows none" }),
+          isVeg: nullable(bool),
+          section: nullable(str),
+          alreadyOnMenu: bool,
+        }),
+      ),
+    }),
+    errors: {
+      400: "`INVALID_PHOTO`",
+      422: "`NOT_A_MENU`, `NO_DISHES`",
+      429: "`RATE_LIMITED`: 10 menus read this hour",
+      502: "`MENU_NOT_READ`, `PHOTO_NOT_READ`",
+      503: "`PHOTO_FILL_UNAVAILABLE`",
+    },
+    override: {
+      requestBody: {
+        required: true,
+        content: { "multipart/form-data": { schema: obj({ photo: { type: "string", format: "binary" } }) } },
+      },
+    },
+  },
+  "POST /v1/partner/menu/items/bulk": {
+    tag: "Partner: menu",
+    summary: "Add many dishes at once (from a menu card)",
+    description: "Dishes whose name is already on the menu are skipped. Photos are added to each dish later.",
+    body: [
+      kitchenMenu.bulkItemsSchema,
+      { items: [{ name: "Rajma Chawal", pricePaise: 9000, isVeg: true }, { name: "Aloo Paratha", pricePaise: 6000, isVeg: true }] },
+    ],
+    status: 201,
+    response: obj({ added: int, skipped: int, items: arr(ref("MenuItem")) }),
   },
   "PUT /v1/partner/menu/items/{id}/photo": {
     tag: "Partner: menu",

@@ -1,17 +1,7 @@
 import { useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { Easing, SlideInDown } from 'react-native-reanimated';
-import { colors, Field, FormScrollView, HeaderButton, radius, Tap, useSheet } from '@mealmate/ui';
+import { BottomSheet, colors, Field, FormScrollView, radius, Tap, useSheet } from '@mealmate/ui';
 
 import { CustomerAddress, CustomerService, devicePoint, findOnMap, placeName, Point, streetAddress } from '@/lib/api';
 
@@ -47,7 +37,6 @@ export function AddAddressModal({
   const [locating, setLocating] = useState(false);
   // Required fields show their message only after a first try to save.
   const [showErrors, setShowErrors] = useState(false);
-  const insets = useSafeAreaInsets();
 
   async function fetchCurrentAddress() {
     setLocating(true);
@@ -149,154 +138,128 @@ export function AddAddressModal({
     line1: showErrors && !line1.trim(),
   };
 
+  const footer = (
+    <>
+      {problem && (
+        <View style={[styles.notice, styles.noticeDanger]}>
+          <Ionicons name="alert-circle" size={18} color={colors.danger} />
+          <Text style={styles.noticeText}>{problem}</Text>
+        </View>
+      )}
+      {confirming && !problem && (
+        <View style={styles.notice}>
+          <Ionicons name="location" size={18} color={colors.brand} />
+          <Text style={styles.noticeText}>
+            We placed this address in <Text style={styles.noticeStrong}>{found.area ?? 'the spot we found'}</Text>.
+            Kitchens within 1 km of it will deliver here. Not right? Add the sector and city to the street.
+          </Text>
+        </View>
+      )}
+
+      <Tap style={[styles.saveButton, saving && styles.saving]} onPress={save} disabled={saving}>
+        {saving ? (
+          <ActivityIndicator color={colors.onDark} size="small" />
+        ) : (
+          <>
+            <Ionicons name="checkmark-circle" size={20} color={colors.onDark} />
+            <Text style={styles.saveButtonText}>{confirming ? 'Yes, save address' : 'Save address'}</Text>
+          </>
+        )}
+      </Tap>
+    </>
+  );
+
   return (
-    // The dimmed backdrop fades in while only the form slides up, so the backdrop doesn't sweep up the screen.
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={close}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.overlay}>
-        <Animated.View
-          entering={SlideInDown.duration(300).easing(Easing.out(Easing.cubic))}
-          style={[styles.box, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          <View style={styles.header}>
-            <View style={styles.headerText}>
-              <Text style={styles.title}>Add PG / Hostel address</Text>
-              <Text style={styles.subtitle}>Where should the kitchen deliver your tiffin?</Text>
-            </View>
-            <HeaderButton icon="close" onPress={close} />
-          </View>
-
-          <FormScrollView style={styles.scroll} contentContainerStyle={styles.form} automaticallyAdjustKeyboardInsets>
-            <Tap
-              style={[styles.locateButton, pinned && styles.locateButtonDone]}
-              onPress={fetchCurrentAddress}
-              disabled={locating}
-              accessibilityLabel="Use my current address">
-              <View style={styles.locateIcon}>
-                {locating ? (
-                  <ActivityIndicator size="small" color={colors.brand} />
-                ) : (
-                  <Ionicons name={pinned ? 'checkmark-circle' : 'locate'} size={20} color={colors.brand} />
-                )}
-              </View>
-              <View style={styles.locateText}>
-                <Text style={styles.locateTitle}>
-                  {locating ? 'Finding your address…' : pinned ? 'Location pinned' : 'Use my current location'}
-                </Text>
-                <Text style={styles.locateSub}>
-                  {pinned ? 'Check the street address below. Tap to fetch again.' : 'Fills in the street address for you'}
-                </Text>
-              </View>
-              {!locating && <Ionicons name={pinned ? 'refresh' : 'chevron-forward'} size={18} color={colors.muted} />}
-            </Tap>
-            <View style={styles.pinNote}>
-              <Ionicons name="information-circle-outline" size={16} color={colors.brandDark} />
-              <Text style={styles.pinNoteText}>
-                Not at your PG right now? Just type its full address below. We show kitchens within 1 km of it.
-              </Text>
-            </View>
-
-            <Text style={styles.section}>Your room</Text>
-            <Field
-              label="PG or hostel name *"
-              placeholder="e.g. Royal PG for Boys"
-              value={pgName}
-              onChangeText={setPgName}
-              maxLength={80}
-              style={missing.pgName && styles.inputError}
-            />
-            {missing.pgName && <Text style={styles.error}>Enter your PG or hostel name</Text>}
-            <Field
-              label="Room / flat number *"
-              placeholder="e.g. Room 204, 2nd floor"
-              value={roomFlat}
-              onChangeText={setRoomFlat}
-              maxLength={40}
-              style={missing.roomFlat && styles.inputError}
-            />
-            {missing.roomFlat && <Text style={styles.error}>Enter your room or flat number</Text>}
-
-            <Text style={styles.section}>Address</Text>
-            <Field
-              label="Street / building address *"
-              placeholder="e.g. Plot B-14, Block C, Sector 62, Noida"
-              value={line1}
-              onChangeText={setLine1}
-              multiline
-              maxLength={200}
-              style={[styles.twoLines, missing.line1 && styles.inputError]}
-            />
-            {missing.line1 && <Text style={styles.error}>Enter the street address, or use your current location</Text>}
-            <Field
-              label="Nearby landmark (optional)"
-              placeholder="e.g. Opposite Sector 62 park"
-              value={landmark}
-              onChangeText={setLandmark}
-              maxLength={100}
-            />
-            <Field
-              label="Instructions for the rider (optional)"
-              placeholder="e.g. Call at the gate, or leave it with the guard"
-              value={instructions}
-              onChangeText={setInstructions}
-              multiline
-              maxLength={200}
-              style={styles.twoLines}
-            />
-          </FormScrollView>
-
-          {problem && (
-            <View style={[styles.notice, styles.noticeDanger]}>
-              <Ionicons name="alert-circle" size={18} color={colors.danger} />
-              <Text style={styles.noticeText}>{problem}</Text>
-            </View>
-          )}
-          {confirming && !problem && (
-            <View style={styles.notice}>
-              <Ionicons name="location" size={18} color={colors.brand} />
-              <Text style={styles.noticeText}>
-                We placed this address in <Text style={styles.noticeStrong}>{found.area ?? 'the spot we found'}</Text>.
-                Kitchens within 1 km of it will deliver here. Not right? Add the sector and city to the street.
-              </Text>
-            </View>
-          )}
-
-          <Tap style={[styles.saveButton, saving && styles.saving]} onPress={save} disabled={saving}>
-            {saving ? (
-              <ActivityIndicator color={colors.onDark} size="small" />
+    <BottomSheet
+      visible={visible}
+      onClose={close}
+      icon="home"
+      title="Add PG / Hostel address"
+      subtitle="Where should the kitchen deliver your tiffin?"
+      footer={footer}>
+      <FormScrollView style={styles.scroll} contentContainerStyle={styles.form} automaticallyAdjustKeyboardInsets>
+        <Tap
+          style={[styles.locateButton, pinned && styles.locateButtonDone]}
+          onPress={fetchCurrentAddress}
+          disabled={locating}
+          accessibilityLabel="Use my current address">
+          <View style={styles.locateIcon}>
+            {locating ? (
+              <ActivityIndicator size="small" color={colors.brand} />
             ) : (
-              <>
-                <Ionicons name="checkmark-circle" size={20} color={colors.onDark} />
-                <Text style={styles.saveButtonText}>{confirming ? 'Yes, save address' : 'Save address'}</Text>
-              </>
+              <Ionicons name={pinned ? 'checkmark-circle' : 'locate'} size={20} color={colors.brand} />
             )}
-          </Tap>
-        </Animated.View>
-      </KeyboardAvoidingView>
-    </Modal>
+          </View>
+          <View style={styles.locateText}>
+            <Text style={styles.locateTitle}>
+              {locating ? 'Finding your address…' : pinned ? 'Location pinned' : 'Use my current location'}
+            </Text>
+            <Text style={styles.locateSub}>
+              {pinned ? 'Check the street address below. Tap to fetch again.' : 'Fills in the street address for you'}
+            </Text>
+          </View>
+          {!locating && <Ionicons name={pinned ? 'refresh' : 'chevron-forward'} size={18} color={colors.muted} />}
+        </Tap>
+        <View style={styles.pinNote}>
+          <Ionicons name="information-circle-outline" size={16} color={colors.brandDark} />
+          <Text style={styles.pinNoteText}>
+            Not at your PG right now? Just type its full address below. We show kitchens within 1 km of it.
+          </Text>
+        </View>
+
+        <Text style={styles.section}>Your room</Text>
+        <Field
+          label="PG or hostel name *"
+          placeholder="e.g. Royal PG for Boys"
+          value={pgName}
+          onChangeText={setPgName}
+          maxLength={80}
+          style={missing.pgName && styles.inputError}
+        />
+        {missing.pgName && <Text style={styles.error}>Enter your PG or hostel name</Text>}
+        <Field
+          label="Room / flat number *"
+          placeholder="e.g. Room 204, 2nd floor"
+          value={roomFlat}
+          onChangeText={setRoomFlat}
+          maxLength={40}
+          style={missing.roomFlat && styles.inputError}
+        />
+        {missing.roomFlat && <Text style={styles.error}>Enter your room or flat number</Text>}
+
+        <Text style={styles.section}>Address</Text>
+        <Field
+          label="Street / building address *"
+          placeholder="e.g. Plot B-14, Block C, Sector 62, Noida"
+          value={line1}
+          onChangeText={setLine1}
+          multiline
+          maxLength={200}
+          style={[styles.twoLines, missing.line1 && styles.inputError]}
+        />
+        {missing.line1 && <Text style={styles.error}>Enter the street address, or use your current location</Text>}
+        <Field
+          label="Nearby landmark (optional)"
+          placeholder="e.g. Opposite Sector 62 park"
+          value={landmark}
+          onChangeText={setLandmark}
+          maxLength={100}
+        />
+        <Field
+          label="Instructions for the rider (optional)"
+          placeholder="e.g. Call at the gate, or leave it with the guard"
+          value={instructions}
+          onChangeText={setInstructions}
+          multiline
+          maxLength={200}
+          style={styles.twoLines}
+        />
+      </FormScrollView>
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(11, 30, 20, 0.45)', justifyContent: 'flex-end' },
-  // Header and button keep their size; only the form between them shrinks and scrolls.
-  box: {
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingTop: 20,
-    paddingHorizontal: 20,
-    maxHeight: '92%',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-  },
-  headerText: { flex: 1, gap: 2 },
-  title: { fontSize: 20, fontWeight: '800', color: colors.text },
-  subtitle: { fontSize: 13, color: colors.muted },
   scroll: { flexGrow: 0, flexShrink: 1 },
   form: { paddingTop: 14, paddingBottom: 8, gap: 10 },
   locateButton: {
@@ -337,14 +300,12 @@ const styles = StyleSheet.create({
     minHeight: 52,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 12,
   },
   saving: { opacity: 0.7 },
   notice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
-    marginTop: 10,
     padding: 12,
     borderRadius: radius.md,
     backgroundColor: colors.brandSoft,

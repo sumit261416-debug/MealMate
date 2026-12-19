@@ -77,7 +77,12 @@ export function dayLabel(iso: string) {
   return date.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-export const rupees = (paise: number) => `₹${(paise / 100).toFixed(paise % 100 ? 2 : 0)}`;
+/** "₹2,670" (Indian grouping; paise only when there are any). */
+export const rupees = (paise: number) =>
+  `₹${(paise / 100).toLocaleString('en-IN', {
+    minimumFractionDigits: paise % 100 ? 2 : 0,
+    maximumFractionDigits: 2,
+  })}`;
 
 export const orderNumber = (id: string) => `#${id.slice(-6).toUpperCase()}`;
 

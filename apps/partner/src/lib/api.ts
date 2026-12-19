@@ -93,6 +93,8 @@ export type Dashboard = {
     readyForPickup: number;
     outForDelivery: number;
     activeSubscriptions: number;
+    /** Plan meals to cook today (older APIs leave it out). */
+    planMealsToday?: number;
     todayMealsCount: number;
     todayGrossPaise: number;
   };
@@ -150,15 +152,53 @@ export type DocumentType = 'fssai' | 'id_proof';
 
 export type PartnerDocument = { id: string; docType: DocumentType; originalName: string | null };
 
+export type PlanStatus = 'active' | 'paused' | 'pending_payment' | 'cancelled' | 'expired';
+export type PlanMealStatus = 'scheduled' | 'skipped' | 'out_for_delivery' | 'delivered' | 'missed';
+
 export type Subscriptions = {
   summary: { activeCount: number; pausedCount: number; totalRemainingMeals: number };
   items: {
     id: string;
-    status: string;
+    status: PlanStatus;
+    planType: 'weekly' | 'monthly';
+    mealSlot: MealSlotCode;
     mealsTotal: number;
     mealsRemaining: number;
+    pricePaise: number;
     startDate: string;
     endDate: string | null;
+    nextMealDate: string | null;
+    notes: string | null;
     customer: { fullName: string | null; phone: string | null };
+    address: { pgName: string | null; roomFlat: string | null; line1: string } | null;
   }[];
+};
+
+export type PlanDelivery = {
+  id: string;
+  status: PlanMealStatus;
+  allowedTransitions: PlanMealStatus[];
+  customer: { fullName: string | null; phone: string | null };
+  address: { pgName: string | null; roomFlat: string | null; line1: string; landmark: string | null; instructions: string | null } | null;
+  notes: string | null;
+  mealsRemaining: number;
+  mealsTotal: number;
+};
+
+export type PlanDeliveries = {
+  date: string;
+  today: string;
+  counts: { toCook: number; delivered: number; skipped: number };
+  slots: { code: MealSlotCode; displayName: string; final: boolean; skipped: number; meals: PlanDelivery[] }[];
+};
+
+export type PlanQuote = { planType: 'weekly' | 'monthly'; meals: number; mealPricePaise: number; totalPaise: number; savingsPaise: number };
+
+export type PlanSettings = {
+  offersPlans: boolean;
+  planMealPricePaise: number;
+  planThali: string | null;
+  planSlots: MealSlotCode[];
+  limits: { minPaise: number; maxPaise: number };
+  options: PlanQuote[];
 };

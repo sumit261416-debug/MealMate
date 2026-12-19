@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { sendError } from "../../lib/errors.js";
+import { indiaToday } from "../../lib/cancellation.js";
 import { prisma } from "../../lib/prisma.js";
+import { planMealsOn } from "./subscriptions.js";
 
 export function createPartnerDashboardRouter(): Router {
   const router = Router();
@@ -24,6 +26,7 @@ export function createPartnerDashboardRouter(): Router {
         activeSubscriptions,
         dishCount,
         fssaiCount,
+        planMealsToday,
       ] = await Promise.all([
         prisma.kitchenPartner.findUnique({
           where: { id: partnerId },
@@ -66,13 +69,11 @@ export function createPartnerDashboardRouter(): Router {
           },
         }),
         prisma.subscription.count({
-          where: {
-            partnerId,
-            status: "active",
-          },
+          where: { partnerId, status: "active", payments: { some: { status: "succeeded" } } },
         }),
         prisma.menuItem.count({ where: { menu: { partnerId } } }),
         prisma.partnerDocument.count({ where: { partnerId, docType: "fssai" } }),
+        planMealsOn(partnerId, indiaToday()),
       ]);
 
       const placedCount = openOrders.filter((o) => o.status === "placed").length;
@@ -110,6 +111,7 @@ export function createPartnerDashboardRouter(): Router {
           readyForPickup: readyCount,
           outForDelivery: outForDeliveryCount,
           activeSubscriptions,
+          planMealsToday,
           todayMealsCount,
           todayGrossPaise,
         },

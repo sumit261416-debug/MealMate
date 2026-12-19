@@ -14,10 +14,38 @@ export type PushMessage = {
   body: string;
   /** Read by the app when the notification is tapped: `url` is the screen to open. Keep it small (< 4 KiB). */
   data?: Record<string, string>;
+  /**
+   * The recorded line a phone with voice alerts on plays instead of the usual sound, e.g. "Naya order aaya hai".
+   * Works even when the app is closed: the sound files ship inside the apps, one Android channel per sound.
+   */
+  voice?: VoiceAlert;
+  /** The full sentence the app reads aloud (text-to-speech) when the notification arrives while it is open. */
+  speak?: string;
 };
 
 /** The Android channel the apps create for these notifications (high importance, with sound). */
 export const PUSH_CHANNEL_ID = "orders";
+
+/**
+ * The recorded voice alerts bundled in the apps (`assets/sounds/<name>.wav`). Each has its own Android
+ * channel, `voice_<name>`, because on Android the channel decides the sound. Changing a name or the sound
+ * of an existing channel needs a new name: Android keeps a channel's sound once it is created.
+ */
+export const VOICE_ALERTS = {
+  partner: ["new_order", "new_plan", "order_cancelled"],
+  customer: ["order_accepted", "on_the_way", "delivered"],
+} as const;
+export type VoiceAlert = (typeof VOICE_ALERTS)[keyof typeof VOICE_ALERTS][number];
+
+/** How one phone gets a message: its recorded voice alert if it turned voice alerts on, else the usual sound. */
+export function deliveryFor(message: PushMessage, voiceAlerts: boolean) {
+  const voice = voiceAlerts ? message.voice : undefined;
+  const data: Record<string, string> = { ...message.data };
+  if (voiceAlerts && message.speak) data.speak = message.speak;
+  return voice
+    ? { data, sound: `${voice}.wav`, channelId: `voice_${voice}` }
+    : { data, sound: "default", channelId: PUSH_CHANNEL_ID };
+}
 
 type Ticket = { status: "ok"; id: string } | { status: "error"; message?: string; details?: { error?: string } };
 type Receipt = { status: "ok" } | { status: "error"; message?: string; details?: { error?: string } };
@@ -74,10 +102,11 @@ async function forgetTokens(tokens: string[]): Promise<void> {
 export async function sendPush(userIds: string[], app: PushApp, message: PushMessage): Promise<number> {
   const devices = await prisma.pushDevice.findMany({
     where: { userId: { in: [...new Set(userIds)] }, app },
-    select: { token: true },
+    select: { token: true, voiceAlerts: true },
   });
   if (devices.length === 0) return 0;
 
+  const voiceOn = new Map(devices.map((device) => [device.token, device.voiceAlerts]));
   const tokens = devices.map((device) => device.token);
   const tickets = new Map<string, string>(); // ticket id → token, to check the receipts later
   let accepted = 0;
@@ -92,10 +121,8 @@ export async function sendPush(userIds: string[], app: PushApp, message: PushMes
           to,
           title: message.title,
           body: message.body,
-          data: message.data ?? {},
-          sound: "default",
+          ...deliveryFor(message, voiceOn.get(to) ?? false),
           priority: "high",
-          channelId: PUSH_CHANNEL_ID,
         })),
       ),
       signal: AbortSignal.timeout(10_000),

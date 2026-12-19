@@ -42,6 +42,17 @@ export type MealSlot = {
   cutoffPrevDay: boolean;
 };
 
+export type MealSlotCode = 'breakfast' | 'lunch' | 'dinner';
+export type PlanType = 'weekly' | 'monthly';
+
+export type PlanQuote = {
+  planType: PlanType;
+  meals: number;
+  mealPricePaise: number;
+  totalPaise: number;
+  savingsPaise: number;
+};
+
 export type Kitchen = {
   id: string;
   businessName: string;
@@ -49,6 +60,8 @@ export type Kitchen = {
   distanceMeters: number;
   offersDelivery: boolean;
   offersPickup: boolean;
+  /** The kitchen's meal plans, or null when it doesn't sell them (or the API is older). */
+  plans?: { thali: string | null; slots: MealSlotCode[]; options: PlanQuote[] } | null;
 };
 
 export type KitchenSearch = {
@@ -149,16 +162,45 @@ export type OrderDetails = Order & {
   cancellation: { allowed: boolean; until: string | null; refundPaise: number; reason: string | null };
 };
 
-export type Subscription = {
+export type PlanMealStatus = 'scheduled' | 'skipped' | 'out_for_delivery' | 'delivered' | 'missed';
+
+export type PlanMeal = {
   id: string;
-  partnerId: string;
+  /** YYYY-MM-DD */
+  date: string;
+  status: PlanMealStatus;
+  /** It can still be skipped (or brought back) now. */
+  changeable: boolean;
+  cutoffAt: string;
+};
+
+export type MealPlan = {
+  id: string;
   status: 'active' | 'pending_payment' | 'paused' | 'cancelled' | 'expired';
+  planType: PlanType;
+  mealSlot: MealSlotCode;
+  slotName: string;
   mealsTotal: number;
   mealsRemaining: number;
+  mealsDelivered: number;
+  mealsSkipped: number;
+  mealPricePaise: number;
   pricePaise: number;
   startDate: string;
   endDate: string | null;
+  notes: string | null;
   createdAt: string;
+  kitchen: { id: string; businessName: string; contactPhone: string | null };
+  address: { id: string; pgName: string | null; roomFlat: string | null; line1: string; landmark: string | null } | null;
+  meals: PlanMeal[];
+  nextMeal: PlanMeal | null;
+  refundablePaise: number;
+};
+
+export type PlanOverview = {
+  plans: MealPlan[];
+  slots: { code: MealSlotCode; displayName: string; firstDate: string; changesUntil: string }[];
+  maxStartDays: number;
 };
 
 export type CartItem = {
@@ -493,10 +535,10 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
 // API Services
 export const CustomerService = {
   /** Registers this phone's Expo push token for order, refund and support updates. */
-  registerPush: (token: string) =>
+  registerPush: (token: string, { voiceAlerts }: { voiceAlerts: boolean }) =>
     apiFetch<{ success: true }>('/push/devices', {
       method: 'POST',
-      body: JSON.stringify({ token, app: 'customer', platform: Platform.OS }),
+      body: JSON.stringify({ token, app: 'customer', platform: Platform.OS, voiceAlerts }),
     }),
   getMe: () => apiFetch<Me>('/auth/me'),
   deleteAccount: () => apiFetch<{ success: true }>('/customer/account', { method: 'DELETE' }),
@@ -549,17 +591,25 @@ export const CustomerService = {
       `/customer/orders/${orderId}/cancel`,
       { method: 'POST', body: JSON.stringify({ reason }) },
     ),
-  getSubscriptions: () => apiFetch<Subscription[]>('/customer/subscriptions'),
-  createSubscription: (payload: {
+  getPlans: () => apiFetch<PlanOverview>('/customer/plans'),
+  createPlan: (payload: {
     partnerId: string;
     addressId: string;
-    mealSlotId: string;
-    planType: 'weekly' | 'monthly';
-    startDate: string;
-  }) =>
-    apiFetch<Subscription>('/customer/subscriptions', {
+    planType: PlanType;
+    mealSlot: MealSlotCode;
+    startDate?: string;
+    notes?: string;
+  }) => apiFetch<MealPlan>('/customer/plans', { method: 'POST', body: JSON.stringify(payload) }),
+  skipPlanDay: (id: string, date: string) =>
+    apiFetch<MealPlan>(`/customer/plans/${id}/skip`, { method: 'POST', body: JSON.stringify({ date }) }),
+  unskipPlanDay: (id: string, date: string) =>
+    apiFetch<MealPlan>(`/customer/plans/${id}/unskip`, { method: 'POST', body: JSON.stringify({ date }) }),
+  pausePlan: (id: string) => apiFetch<MealPlan>(`/customer/plans/${id}/pause`, { method: 'POST' }),
+  resumePlan: (id: string) => apiFetch<MealPlan>(`/customer/plans/${id}/resume`, { method: 'POST' }),
+  cancelPlan: (id: string, reason?: string) =>
+    apiFetch<{ refundPaise: number }>(`/customer/plans/${id}/cancel`, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ reason }),
     }),
   getContent: () => apiFetch<CustomerContent>('/customer/content'),
   getTickets: () => apiFetch<SupportTicket[]>('/customer/support/tickets'),
@@ -603,6 +653,27 @@ export async function payForOrder(orderId: string): Promise<PaymentOutcome> {
   if (orderStatus === 'cancelled') return 'closed';
   if (paymentStatus === 'failed') return 'failed';
   // The page said it worked but the API hasn't seen it yet (e.g. a UPI app still confirming).
+  if (result.type === 'success' && result.url.includes('status=success')) return 'processing';
+  return 'cancelled';
+}
+
+/** Opens the payment page for an unpaid meal plan, like `payForOrder`. 'paid' means the plan has started. */
+export async function payForPlan(planId: string): Promise<PaymentOutcome> {
+  if (Platform.OS === 'web') throw new ApiError('Online payment works in the MealMate app.');
+  const returnUrl = Linking.createURL(PAYMENT_RETURN_PATH);
+  const { checkoutPath } = await apiFetch<{ checkoutPath: string }>(`/customer/plans/${planId}/pay`, {
+    method: 'POST',
+    body: JSON.stringify({ returnUrl }),
+  });
+  const result = await WebBrowser.openAuthSessionAsync(`${API_BASE_URL}${checkoutPath}`, returnUrl, {
+    preferEphemeralSession: true,
+  });
+  const { planStatus, paymentStatus } = await apiFetch<{ planStatus: MealPlan['status']; paymentStatus: PaymentStatus | null }>(
+    `/customer/plans/${planId}/payment`,
+  );
+  if (paymentStatus === 'succeeded' || planStatus === 'active') return 'paid';
+  if (planStatus !== 'pending_payment') return 'closed';
+  if (paymentStatus === 'failed') return 'failed';
   if (result.type === 'success' && result.url.includes('status=success')) return 'processing';
   return 'cancelled';
 }

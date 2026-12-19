@@ -4,11 +4,12 @@ import { SignJWT, jwtVerify } from "jose";
 import type { AppConfig } from "../config.js";
 import { writeAuditLog } from "./audit.js";
 import { AppError } from "./errors.js";
-import { notifyNewOrder } from "./notifications.js";
+import { activatePlan } from "./meal-plans.js";
+import { notifyNewOrder, notifyNewPlan } from "./notifications.js";
 import { prisma } from "./prisma.js";
 
 /**
- * Online payment for one-time orders.
+ * Online payment for one-time orders and meal plans (a payment has either `orderId` or `subscriptionId`).
  *
  * The app opens a checkout page served by this API in an in-app browser. Razorpay (or, in
  * development without keys, a test page that takes no money) collects the payment and posts the
@@ -115,7 +116,7 @@ async function razorpay<T>(config: AppConfig, path: string, init: RequestInit = 
 
 export async function createRazorpayOrder(
   config: AppConfig,
-  input: { amountPaise: number; receipt: string; orderId: string },
+  input: { amountPaise: number; receipt: string; orderId?: string; subscriptionId?: string },
 ): Promise<string> {
   const order = await razorpay<{ id: string }>(config, "/orders", {
     method: "POST",
@@ -123,7 +124,9 @@ export async function createRazorpayOrder(
       amount: input.amountPaise,
       currency: "INR",
       receipt: input.receipt,
-      notes: { mealmate_order_id: input.orderId },
+      notes: input.subscriptionId
+        ? { mealmate_plan_id: input.subscriptionId }
+        : { mealmate_order_id: input.orderId ?? input.receipt },
     }),
   });
   return order.id;
@@ -187,11 +190,28 @@ export type Settlement =
  */
 export async function settlePayment(paymentId: string, result: Settlement, source: string): Promise<void> {
   let placedOrderId: string | null = null;
+  let startedPlanId: string | null = null;
   const changed = await prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findUnique({
       where: { id: paymentId },
       include: { order: { select: { id: true, status: true } } },
     });
+    if (payment?.subscriptionId) {
+      // A meal plan: a success starts it; a failure leaves it waiting for payment, so the customer can retry.
+      const open = result.status === "succeeded" ? [...OPEN_PAYMENT_STATUSES] : (["created", "requires_action"] as const);
+      const updated = await tx.payment.updateMany({
+        where: { id: payment.id, status: { in: [...open] } },
+        data:
+          result.status === "succeeded"
+            ? { status: "succeeded", providerRef: result.paymentRef }
+            : { status: "failed", ...(result.paymentRef ? { providerRef: result.paymentRef } : {}) },
+      });
+      if (updated.count === 0) return false;
+      if (result.status === "succeeded" && (await activatePlan(tx, payment.subscriptionId))) {
+        startedPlanId = payment.subscriptionId;
+      }
+      return true;
+    }
     if (!payment?.order) return false;
     const order = payment.order;
 
@@ -258,6 +278,7 @@ export async function settlePayment(paymentId: string, result: Settlement, sourc
     });
   }
   if (placedOrderId) void notifyNewOrder(placedOrderId);
+  if (startedPlanId) void notifyNewPlan(startedPlanId);
 }
 
 /** Asks Razorpay for the result of a payment the app is still waiting on, and records it. */

@@ -14,6 +14,8 @@
     "react-native-worklets": "*",
     "react-native-screens": "*",
     "expo-constants": "*",
-    "expo-notifications": "*"
+    "expo-notifications": "*",
+    "expo-secure-store": "*",
+    "expo-speech": "*"
   }
 }

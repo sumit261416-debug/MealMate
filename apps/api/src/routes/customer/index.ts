@@ -27,6 +27,8 @@ import { RESET_TICKET_SUBJECT } from "../../lib/password-reset.js";
 import { apiOrigin, withImageUrl } from "../../lib/dish-photos.js";
 import { prisma } from "../../lib/prisma.js";
 import { createRequireAuth, requireRoles } from "../../middleware/auth.js";
+import { createCustomerPlansRouter } from "./plans.js";
+import { quotePlan } from "../../lib/meal-plans.js";
 
 /** Kitchen details a customer sees once they have ordered: to call it, find it, or pick up. */
 const orderedKitchenSelect = {
@@ -142,6 +144,10 @@ export function createCustomerRouter(config: AppConfig): Router {
           longitude: true,
           offersDelivery: true,
           offersPickup: true,
+          offersPlans: true,
+          planMealPricePaise: true,
+          planThali: true,
+          planSlots: true,
           menus: {
             where: { isPublished: true },
             include: {
@@ -157,8 +163,16 @@ export function createCustomerRouter(config: AppConfig): Router {
         platformFeePaise: policy.platformFeePaise,
         kitchens: kitchens
           // The bounding box only matches rows with coordinates.
-          .map(({ latitude, longitude, menus, ...kitchen }) => ({
+          .map(({ latitude, longitude, menus, offersPlans, planMealPricePaise, planThali, planSlots, ...kitchen }) => ({
             ...kitchen,
+            // What this kitchen's meal plans cost (null when it doesn't sell plans).
+            plans: offersPlans
+              ? {
+                  thali: planThali,
+                  slots: planSlots,
+                  options: [quotePlan("weekly", planMealPricePaise), quotePlan("monthly", planMealPricePaise)],
+                }
+              : null,
             menus: menus.map((menu) => ({ ...menu, items: menu.items.map((item) => withImageUrl(item, mediaOrigin)) })),
             distanceMeters: distanceMeters(origin, { latitude: latitude!, longitude: longitude! }),
           }))
@@ -229,6 +243,16 @@ export function createCustomerRouter(config: AppConfig): Router {
       });
       if (!address) {
         throw new AppError(404, "Address not found", "NOT_FOUND");
+      }
+      const planUsingIt = await prisma.subscription.count({
+        where: { addressId: address.id, status: { in: ["active", "paused"] } },
+      });
+      if (planUsingIt > 0) {
+        throw new AppError(
+          400,
+          "Your meal plan is delivered to this address. Cancel the plan, or let it finish, before removing it.",
+          "ADDRESS_IN_USE",
+        );
       }
 
       await prisma.customerAddress.delete({
@@ -607,6 +631,8 @@ export function createCustomerRouter(config: AppConfig): Router {
       if (hasHistory) {
         await prisma.$transaction([
           prisma.customerAddress.deleteMany({ where: { userId } }),
+          // Kitchens stop cooking plan meals for the account.
+          prisma.subscriptionMeal.deleteMany({ where: { subscription: { customerId: userId }, status: "scheduled" } }),
           prisma.subscription.updateMany({
             where: { customerId: userId, status: { in: ["pending_payment", "active", "paused"] } },
             data: { status: "cancelled" },
@@ -634,7 +660,10 @@ export function createCustomerRouter(config: AppConfig): Router {
     }
   });
 
-  // 6. Subscriptions (Weekly / Monthly Plans)
+  // 6. Meal plans (see ./plans.ts). /subscriptions below is kept for app versions before plans were paid.
+  router.use("/plans", requireAuth, requireCustomer, createCustomerPlansRouter(config));
+
+  // Subscriptions (Weekly / Monthly Plans), as older app versions use them
   router.get("/subscriptions", requireAuth, requireCustomer, async (req, res) => {
     try {
       const subs = await prisma.subscription.findMany({
@@ -647,69 +676,13 @@ export function createCustomerRouter(config: AppConfig): Router {
     }
   });
 
-  router.post("/subscriptions", requireAuth, requireCustomer, async (req, res) => {
-    try {
-      const body = createSubscriptionSchema.parse(req.body);
-      const customerId = req.authUser!.id;
-
-      const [address, partner, policy] = await Promise.all([
-        prisma.customerAddress.findFirst({ where: { id: body.addressId, userId: customerId } }),
-        prisma.kitchenPartner.findFirst({ where: { id: body.partnerId, status: "approved" } }),
-        getOpsPolicy(),
-      ]);
-      if (!address || address.latitude === null || address.longitude === null) {
-        throw new AppError(400, "Choose an address with a map location", "INVALID_ADDRESS");
-      }
-      if (!partner || partner.latitude === null || partner.longitude === null) {
-        throw new AppError(404, "Kitchen partner not found", "PARTNER_NOT_FOUND");
-      }
-      // Same rule as orders: a plan is only for a kitchen within the service radius of the delivery address.
-      const distance = distanceMeters(
-        { latitude: address.latitude, longitude: address.longitude },
-        { latitude: partner.latitude, longitude: partner.longitude },
-      );
-      if (distance > policy.serviceRadiusMeters) {
-        throw new AppError(
-          400,
-          `This kitchen is ${distance} m away. You can subscribe to kitchens within ${policy.serviceRadiusMeters} m.`,
-          "OUT_OF_RANGE",
-        );
-      }
-
-      const totalMeals = body.planType === "weekly" ? 7 : 30;
-      const pricePerMealPaise = 9900; // ₹99
-      const totalPaise = totalMeals * pricePerMealPaise;
-
-      const startDate = new Date(body.startDate);
-      const endDate = new Date(startDate);
-      endDate.setDate(endDate.getDate() + (body.planType === "weekly" ? 7 : 30));
-
-      const sub = await prisma.subscription.create({
-        data: {
-          customerId,
-          partnerId: partner.id,
-          status: "active",
-          startDate,
-          endDate,
-          mealsTotal: totalMeals,
-          mealsRemaining: totalMeals,
-          pricePaise: totalPaise,
-        },
-      });
-
-      await writeAuditLog({
-        actorId: customerId,
-        action: "subscription.created",
-        entityType: "subscription",
-        entityId: sub.id,
-        metadata: { totalMeals, planType: body.planType },
-        ip: req.ip,
-      });
-
-      res.status(201).json(sub);
-    } catch (error) {
-      sendError(res, error);
-    }
+  // Older app versions started plans here without paying, and kitchens never saw them. Plans are now
+  // bought with POST /plans; those versions get a message to update.
+  router.post("/subscriptions", requireAuth, requireCustomer, async (_req, res) => {
+    sendError(
+      res,
+      new AppError(410, "Meal plans have a new home. Please update the MealMate app to buy a plan.", "APP_UPDATE_REQUIRED"),
+    );
   });
 
   // 7. Account info pages (content edited by admins) and support tickets.

@@ -102,7 +102,7 @@ export default function KitchenScreen() {
               <HeroStat label="Meals today" value={counts.todayMealsCount} />
               <HeroStat label="Sales today" value={formatInr(counts.todayGrossPaise)} />
               <HeroStat
-                label="Subscriptions ›"
+                label="Meal plans ›"
                 value={counts.activeSubscriptions}
                 onPress={() => router.push('/subscriptions')}
               />
@@ -124,6 +124,27 @@ export default function KitchenScreen() {
             <Tile index={3} icon="bag-check" label="Ready" value={counts.readyForPickup} color={colors.brand} soft={colors.brandSoft} />
             <Tile index={4} icon="bicycle" label="On the way" value={counts.outForDelivery} color={colors.violet} soft={colors.violetSoft} />
           </View>
+
+          {approved && (
+            <Tap onPress={() => router.push('/subscriptions')} style={styles.plans}>
+              <View style={styles.plansIcon}>
+                <Ionicons name="calendar" size={20} color={colors.accentBright} />
+              </View>
+              <View style={styles.plansBody}>
+                <Text style={styles.plansTitle}>
+                  {counts.planMealsToday
+                    ? `${counts.planMealsToday} plan tiffin${counts.planMealsToday === 1 ? '' : 's'} today`
+                    : counts.activeSubscriptions
+                      ? `${counts.activeSubscriptions} meal plan subscriber${counts.activeSubscriptions === 1 ? '' : 's'}`
+                      : 'Sell weekly & monthly plans'}
+                </Text>
+                <Text style={styles.plansText}>
+                  {counts.planMealsToday ? 'Mark them sent and delivered' : 'Steady daily orders from customers nearby'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.onDarkMuted} />
+            </Tap>
+          )}
 
           <Text style={styles.section}>Live orders</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
@@ -210,6 +231,11 @@ const styles = StyleSheet.create({
   heroValue: { fontSize: 20, fontWeight: '800', color: colors.onDark },
   heroLabel: { fontSize: 12, color: colors.onDarkMuted, marginTop: 2 },
   tiles: { flexDirection: 'row', gap: 8 },
+  plans: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.brandDark, borderRadius: radius.lg, padding: 14 },
+  plansIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+  plansBody: { flex: 1 },
+  plansTitle: { color: colors.onDark, fontSize: 15, fontWeight: '800' },
+  plansText: { color: colors.onDarkMuted, fontSize: 12, marginTop: 2 },
   tile: { flex: 1, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 10, gap: 4 },
   tileValue: { fontSize: 22, fontWeight: '800' },
   tileLabel: { fontSize: 11, fontWeight: '700', color: colors.muted },

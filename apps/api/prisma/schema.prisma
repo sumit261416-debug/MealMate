@@ -87,6 +87,22 @@ enum SubscriptionStatus {
   expired
 }
 
+/// A meal plan's length: 7 or 30 daily meals.
+enum PlanType {
+  weekly
+  monthly
+}
+
+/// One day's meal of a plan. Skipped meals are added back at the end of the plan.
+enum PlanMealStatus {
+  scheduled
+  skipped
+  out_for_delivery
+  delivered
+  /// The kitchen couldn't deliver it; it still counts as used.
+  missed
+}
+
 enum TicketStatus {
   open
   in_progress
@@ -200,6 +216,7 @@ model CustomerAddress {
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   serviceArea ServiceArea? @relation(fields: [serviceAreaId], references: [id])
   orders      Order[]
+  subscriptions Subscription[]
 
   @@index([userId])
   @@index([latitude, longitude])
@@ -252,6 +269,12 @@ model KitchenPartner {
   offersDelivery Boolean     @default(true) @map("offers_delivery")
   offersPickup   Boolean     @default(true) @map("offers_pickup")
   isOpen         Boolean     @default(true) @map("is_open")
+  /// Meal plans (daily tiffin for 7 or 30 days) this kitchen sells.
+  offersPlans        Boolean        @default(false) @map("offers_plans")
+  planMealPricePaise Int            @default(9900) @map("plan_meal_price_paise")
+  /// What the daily plan thali has, shown to customers.
+  planThali          String?        @map("plan_thali")
+  planSlots          MealSlotCode[] @default([lunch, dinner]) @map("plan_slots")
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -260,6 +283,7 @@ model KitchenPartner {
   menus        Menu[]
   orders       Order[]
   documents    PartnerDocument[]
+  subscriptions Subscription[]
 
   @@index([status])
   @@index([latitude, longitude])
@@ -398,24 +422,55 @@ model Subscription {
   id              String             @id @default(cuid())
   customerId      String             @map("customer_id")
   partnerId       String             @map("partner_id")
+  addressId       String?            @map("address_id")
   status          SubscriptionStatus @default(pending_payment)
+  planType        PlanType           @default(weekly) @map("plan_type")
+  mealSlot        MealSlotCode       @default(lunch) @map("meal_slot")
   mealsTotal      Int                @map("meals_total")
+  /// Meals not yet delivered (or missed).
   mealsRemaining  Int                @map("meals_remaining")
+  /// What one meal of the plan costs, for refunds of unused meals.
+  mealPricePaise  Int                @default(0) @map("meal_price_paise")
   pricePaise      Int                @map("price_paise")
   startDate       DateTime           @map("start_date") @db.Date
   endDate         DateTime?          @map("end_date") @db.Date
+  notes           String?
+  cancelledAt     DateTime?          @map("cancelled_at") @db.Timestamptz
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  customer User @relation(fields: [customerId], references: [id])
+  customer User             @relation(fields: [customerId], references: [id])
+  partner  KitchenPartner   @relation(fields: [partnerId], references: [id])
+  address  CustomerAddress? @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  meals    SubscriptionMeal[]
+  payments Payment[]
 
   @@index([customerId])
+  @@index([partnerId])
   @@map("subscriptions")
+}
+
+/// One day's meal of a plan.
+model SubscriptionMeal {
+  id             String         @id @default(cuid())
+  subscriptionId String         @map("subscription_id")
+  date           DateTime       @db.Date
+  status         PlanMealStatus @default(scheduled)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, date])
+  @@index([date])
+  @@map("subscription_meals")
 }
 
 model Payment {
   id              String        @id @default(cuid())
   orderId         String?       @map("order_id")
+  /// Set instead of orderId when the payment buys a meal plan.
+  subscriptionId  String?       @map("subscription_id")
   provider        String        @default("pending")
   providerRef     String?       @map("provider_ref")
   /// The gateway's order id (Razorpay `order_…`); one per MealMate order, so it can only be paid once.
@@ -427,10 +482,12 @@ model Payment {
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
-  order   Order?   @relation(fields: [orderId], references: [id])
-  refunds Refund[]
+  order        Order?        @relation(fields: [orderId], references: [id])
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+  refunds      Refund[]
 
   @@index([orderId])
+  @@index([subscriptionId])
   @@map("payments")
 }
 
@@ -542,6 +599,8 @@ model PushDevice {
   app       PushApp
   token     String   @unique
   platform  String
+  /// Spoken alerts on this phone. Only apps that ship the voice sounds turn it on.
+  voiceAlerts Boolean  @default(false) @map("voice_alerts")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 

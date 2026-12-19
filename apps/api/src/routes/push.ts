@@ -10,6 +10,8 @@ export const registerSchema = z.object({
   token: z.string().max(200).refine(isExpoPushToken, "Not an Expo push token"),
   app: z.enum(["customer", "partner"]),
   platform: z.enum(["ios", "android"]),
+  /** Spoken alerts (recorded voice when closed, text-to-speech when open). Older apps don't send it: off. */
+  voiceAlerts: z.boolean().optional(),
 });
 
 export const unregisterSchema = z.object({
@@ -34,8 +36,8 @@ export function createPushRouter(config: AppConfig): Router {
       // A phone has one token per app; whoever signed in last on it gets its notifications.
       await prisma.pushDevice.upsert({
         where: { token: body.token },
-        create: { token: body.token, userId: user.id, app: body.app, platform: body.platform },
-        update: { userId: user.id, app: body.app, platform: body.platform },
+        create: { token: body.token, userId: user.id, app: body.app, platform: body.platform, voiceAlerts: body.voiceAlerts ?? false },
+        update: { userId: user.id, app: body.app, platform: body.platform, voiceAlerts: body.voiceAlerts ?? false },
       });
       res.status(201).json({ success: true });
     } catch (error) {

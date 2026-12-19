@@ -1,4 +1,12 @@
-import { AnimatedSplash, colors, SheetProvider, themedHeaders, usePushNotifications, type PushData } from '@mealmate/ui';
+import {
+  AnimatedSplash,
+  colors,
+  configureVoiceAlerts,
+  SheetProvider,
+  themedHeaders,
+  usePushNotifications,
+  type PushData,
+} from '@mealmate/ui';
 import { useFonts } from 'expo-font';
 import { Stack, router, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -51,9 +59,20 @@ export default function RootLayout() {
 // A screen opened from a link or notification has nothing behind it, so close to the home tab.
 const headers = themedHeaders(() => (router.canGoBack() ? router.back() : router.replace('/')));
 
+// Spoken order updates: off until the customer turns them on in Profile. Names match assets/sounds.
+configureVoiceAlerts({
+  defaultOn: false,
+  sounds: [
+    { name: 'order_accepted', label: 'Order accepted (voice)' },
+    { name: 'on_the_way', label: 'Food on the way (voice)' },
+    { name: 'delivered', label: 'Delivered (voice)' },
+  ],
+});
+
 /** A tapped notification opens its order or the support screen. */
 function openNotification(data: PushData) {
   if (data.url?.startsWith('/order/') || data.url === '/support') router.push(data.url as Href);
+  else if (data.url === '/subscriptions') router.navigate('/(tabs)/subscriptions');
 }
 
 function RootLayoutNav() {

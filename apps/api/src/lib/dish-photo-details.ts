@@ -54,43 +54,62 @@ export function parseDishPhotoReply(text: string): DishPhotoDetails {
   };
 }
 
-const NOT_SET_UP = "Filling details from a photo isn't set up yet. Fill them in yourself.";
-const UNAVAILABLE = "Filling details from a photo isn't available right now. Fill them in yourself.";
+/** What to tell the partner when the AI can't help, per feature. */
+export type VisionMessages = { notSetUp: string; unavailable: string; notRead: string };
+
+const DISH_MESSAGES: VisionMessages = {
+  notSetUp: "Filling details from a photo isn't set up yet. Fill them in yourself.",
+  unavailable: "Filling details from a photo isn't available right now. Fill them in yourself.",
+  notRead: "Couldn't read this photo right now. Fill in the details yourself.",
+};
 // A busy or rate-limited model gets one more try on this one.
 const GEMINI_FALLBACK = "gemini-3.5-flash";
 
 /** Asks an AI model what dish the photo shows: Gemini if there is a key, else the Neon AI Gateway. */
 export async function readDishPhoto(config: AppConfig, photo: Buffer, kind: PhotoKind): Promise<DishPhotoDetails> {
-  if (config.GEMINI_API_KEY) return parseDishPhotoReply(await askGemini(config, config.GEMINI_API_KEY, photo, kind));
-  if (config.NEON_AI_GATEWAY_BASE_URL && config.NEON_AI_GATEWAY_TOKEN) {
-    return parseDishPhotoReply(await askNeonGateway(config, photo, kind));
-  }
-  throw new AppError(503, NOT_SET_UP, "PHOTO_FILL_UNAVAILABLE");
+  return parseDishPhotoReply(await askVision(config, { prompt: PROMPT, photo, kind, maxTokens: 400, messages: DISH_MESSAGES }));
 }
 
-async function post(url: string, headers: Record<string, string>, body: unknown): Promise<Response> {
+/**
+ * Sends a photo and a prompt to an AI model and returns its text: Gemini if there is a key, else the
+ * Neon AI Gateway's chat completions (an OpenAI-compatible endpoint that takes images).
+ */
+export async function askVision(
+  config: AppConfig,
+  input: { prompt: string; photo: Buffer; kind: PhotoKind; maxTokens: number; messages: VisionMessages; timeoutMs?: number },
+): Promise<string> {
+  if (config.GEMINI_API_KEY) return askGemini(config, config.GEMINI_API_KEY, input);
+  if (config.NEON_AI_GATEWAY_BASE_URL && config.NEON_AI_GATEWAY_TOKEN) return askNeonGateway(config, input);
+  throw new AppError(503, input.messages.notSetUp, "PHOTO_FILL_UNAVAILABLE");
+}
+
+type VisionInput = Parameters<typeof askVision>[1];
+
+async function post(url: string, headers: Record<string, string>, body: unknown, input: VisionInput): Promise<Response> {
   try {
     return await fetch(url, {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(input.timeoutMs ?? 30_000),
     });
   } catch (error) {
-    console.error("Dish photo: AI request failed", error);
-    throw new AppError(502, "Couldn't read this photo right now. Fill in the details yourself.", "PHOTO_NOT_READ");
+    console.error("Photo reading: AI request failed", error);
+    throw new AppError(502, input.messages.notRead, "PHOTO_NOT_READ");
   }
 }
 
-async function refused(response: Response, service: string): Promise<never> {
-  console.error(`Dish photo: ${service} refused`, response.status, (await response.text()).slice(0, 300));
-  throw new AppError(503, UNAVAILABLE, "PHOTO_FILL_UNAVAILABLE");
+async function refused(response: Response, service: string, input: VisionInput): Promise<never> {
+  console.error(`Photo reading: ${service} refused`, response.status, (await response.text()).slice(0, 300));
+  throw new AppError(503, input.messages.unavailable, "PHOTO_FILL_UNAVAILABLE");
 }
 
-async function askGemini(config: AppConfig, key: string, photo: Buffer, kind: PhotoKind): Promise<string> {
+async function askGemini(config: AppConfig, key: string, input: VisionInput): Promise<string> {
   const body = {
-    contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: kind.mimeType, data: photo.toString("base64") } }] }],
-    generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 400 },
+    contents: [
+      { parts: [{ text: input.prompt }, { inline_data: { mime_type: input.kind.mimeType, data: input.photo.toString("base64") } }] },
+    ],
+    generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: input.maxTokens },
   };
   const models = [...new Set([config.GEMINI_MODEL, GEMINI_FALLBACK])];
   let response!: Response;
@@ -99,35 +118,37 @@ async function askGemini(config: AppConfig, key: string, photo: Buffer, kind: Ph
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       { "x-goog-api-key": key },
       body,
+      input,
     );
     if (response.status !== 429 && response.status !== 503) break;
   }
-  if (!response.ok) return refused(response, "Gemini");
+  if (!response.ok) return refused(response, "Gemini", input);
   const data = (await response.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
 }
 
-async function askNeonGateway(config: AppConfig, photo: Buffer, kind: PhotoKind): Promise<string> {
+async function askNeonGateway(config: AppConfig, input: VisionInput): Promise<string> {
   const response = await post(
     `${config.NEON_AI_GATEWAY_BASE_URL!.replace(/\/+$/, "")}/v1/chat/completions`,
     { authorization: `Bearer ${config.NEON_AI_GATEWAY_TOKEN}` },
     {
       model: config.DISH_PHOTO_MODEL,
-      max_tokens: 400,
+      max_tokens: input.maxTokens,
       temperature: 0.2,
       messages: [
         {
           role: "user",
           content: [
-            { type: "text", text: PROMPT },
-            { type: "image_url", image_url: { url: `data:${kind.mimeType};base64,${photo.toString("base64")}` } },
+            { type: "text", text: input.prompt },
+            { type: "image_url", image_url: { url: `data:${input.kind.mimeType};base64,${input.photo.toString("base64")}` } },
           ],
         },
       ],
     },
+    input,
   );
   // 403 with unavailable_reason when the Neon account has no AI Gateway credits or the model is off.
-  if (!response.ok) return refused(response, "Neon AI Gateway");
+  if (!response.ok) return refused(response, "Neon AI Gateway", input);
   const data = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
   const content = data.choices?.[0]?.message?.content;
   return typeof content === "string" ? content : JSON.stringify(content ?? "");

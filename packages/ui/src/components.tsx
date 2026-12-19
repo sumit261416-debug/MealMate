@@ -8,6 +8,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -42,16 +43,26 @@ export function Card({ style, ...props }: ComponentProps<typeof Animated.View>) 
   return <Animated.View {...props} style={[styles.card, style]} />;
 }
 
-type Action = { icon: IconName; title: string; subtitle?: string; danger?: boolean; onPress?: () => void };
+type Action = {
+  icon: IconName;
+  title: string;
+  subtitle?: string;
+  danger?: boolean;
+  onPress?: () => void;
+  /** Shows a switch instead of the arrow; tapping the row flips it. */
+  toggle?: { value: boolean; onChange: (value: boolean) => void };
+};
 
 /** A card of settings-style rows; `danger` marks destructive ones like deleting the account. */
 export function ActionList({ actions, style, ...props }: ComponentProps<typeof Card> & { actions: Action[] }) {
   return (
     <Card {...props} style={[styles.actionList, style]}>
-      {actions.map(({ icon, title, subtitle, danger, onPress }) => (
+      {actions.map(({ icon, title, subtitle, danger, onPress, toggle }) => (
         <Pressable
           key={title}
-          onPress={onPress}
+          onPress={toggle ? () => toggle.onChange(!toggle.value) : onPress}
+          accessibilityRole={toggle ? 'switch' : 'button'}
+          accessibilityState={toggle ? { checked: toggle.value } : undefined}
           style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
         >
           <View style={[styles.actionIcon, danger && styles.actionIconDanger]}>
@@ -61,7 +72,16 @@ export function ActionList({ actions, style, ...props }: ComponentProps<typeof C
             <Text style={[styles.actionTitle, danger && styles.actionTitleDanger]}>{title}</Text>
             {subtitle && <Text style={styles.actionSubtitle}>{subtitle}</Text>}
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          {toggle ? (
+            <Switch
+              value={toggle.value}
+              onValueChange={toggle.onChange}
+              trackColor={{ true: colors.brand, false: colors.line }}
+              thumbColor={colors.card}
+            />
+          ) : (
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          )}
         </Pressable>
       ))}
     </Card>
@@ -94,7 +114,8 @@ export function HeaderButton({ icon = 'back', onPress }: { icon?: 'back' | 'clos
 /**
  * Stack header options that put HeaderButton where the system back button would be. On iOS 26 the buttons go in
  * as header items with `hidesSharedBackground`, otherwise the system draws its glass capsule around them; Android
- * uses headerLeft / headerRight. `back` is for pushed screens, `close` for modals (X on the right, swipe down works too).
+ * uses headerLeft / headerRight. `back` is for pushed screens, `close` for modals (iOS: X on the right, swipe down
+ * works too; Android: the back button, as modals there are full screens).
  */
 export function themedHeaders(goBack: () => void) {
   const item = (icon: 'back' | 'close') => ({
@@ -108,12 +129,20 @@ export function themedHeaders(goBack: () => void) {
         canGoBack ? <HeaderButton icon="back" onPress={goBack} /> : null,
       unstable_headerLeftItems: ({ canGoBack }: { canGoBack?: boolean }) => (canGoBack ? [item('back')] : []),
     },
-    close: {
-      headerLeft: () => null,
-      unstable_headerLeftItems: () => [],
-      headerRight: () => <HeaderButton icon="close" onPress={goBack} />,
-      unstable_headerRightItems: () => [item('close')],
-    },
+    // Android shows modals as full screens with the system back arrow, so they get the same back button
+    // as pushed screens; an X as well would be two ways to do one thing.
+    close:
+      Platform.OS === 'ios'
+        ? {
+            headerLeft: () => null,
+            unstable_headerLeftItems: () => [],
+            headerRight: () => <HeaderButton icon="close" onPress={goBack} />,
+            unstable_headerRightItems: () => [item('close')],
+          }
+        : {
+            headerLeft: () => <HeaderButton icon="back" onPress={goBack} />,
+            headerBackVisible: false,
+          },
   };
 }
 

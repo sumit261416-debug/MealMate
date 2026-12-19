@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { FadeOut } from 'react-native-reanimated';
-import { Button, Card, colors, enter, layout, Loading, radius, useSheet } from '@mealmate/ui';
+import { Button, Card, colors, enter, layout, Loading, radius, Tap, useSheet } from '@mealmate/ui';
 
 import { DishPhotoTile } from '@/components/DishPhotoTile';
 import type { Menu, MenuItem } from '@/lib/api';
@@ -16,6 +16,7 @@ export default function MenuScreen() {
   const menus = useResource<Menu[]>('/menu');
 
   if (!menus.data) return <Loading error={menus.error} />;
+  const withoutPhoto = menus.data.reduce((sum, menu) => sum + menu.items.filter((item) => !item.imageUrl).length, 0);
 
   async function run(action: Promise<unknown>) {
     try {
@@ -62,6 +63,26 @@ export default function MenuScreen() {
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={menus.refreshing} onRefresh={menus.refresh} tintColor={colors.brand} />}
     >
+      <Tap onPress={() => router.push('/scan-menu')} style={styles.scan}>
+        <View style={styles.scanIcon}>
+          <Ionicons name="scan" size={22} color={colors.accentBright} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={styles.scanTitle}>Scan your menu card</Text>
+          <Text style={styles.scanText}>Add every dish with its price from one photo</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.onDarkMuted} />
+      </Tap>
+
+      {withoutPhoto > 0 && (
+        <View style={styles.photoHint}>
+          <Ionicons name="camera-outline" size={18} color={colors.accent} />
+          <Text style={styles.photoHintText}>
+            {withoutPhoto} dish{withoutPhoto === 1 ? '' : 'es'} without a photo. Tap the photo square on a dish to add one.
+          </Text>
+        </View>
+      )}
+
       {menus.data.map((menu) => (
         <View key={menu.id} style={styles.menu}>
           <View style={styles.menuHeader}>
@@ -125,6 +146,13 @@ export default function MenuScreen() {
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  scan: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.brandDark, borderRadius: radius.lg, padding: 14 },
+  scanIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+  scanTitle: { color: colors.onDark, fontSize: 15, fontWeight: '800' },
+  scanText: { color: colors.onDarkMuted, fontSize: 12, marginTop: 2 },
+  photoHint: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.accentSoft, borderRadius: radius.md, padding: 12 },
+  photoHintText: { flex: 1, fontSize: 12.5, color: colors.text, lineHeight: 18 },
   content: { padding: 16, gap: 16 },
   menu: { gap: 12 },
   menuHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

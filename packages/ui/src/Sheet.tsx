@@ -13,7 +13,7 @@ type SheetButton = { text: string; style?: 'default' | 'cancel' | 'destructive';
 type SheetOptions = {
   /** A round badge above the title, such as a tick when something worked. The heading is then centred. */
   icon?: IconName;
-  tone?: 'success' | 'warning';
+  tone?: 'success' | 'warning' | 'danger';
   /** Shown under the message, above the buttons. */
   content?: ReactNode;
 };
@@ -43,7 +43,12 @@ export function SheetProvider({ children }: PropsWithChildren) {
     (title, message, buttons = [{ text: 'OK' }], options) => {
       // Cancel always goes last, like an iOS action sheet.
       const ordered = [...buttons.filter((b) => b.style !== 'cancel'), ...buttons.filter((b) => b.style === 'cancel')];
-      setSheet({ title, message, buttons: ordered, ...options });
+      // Every sheet gets a badge so they all look alike: a warning for destructive choices, else an info mark.
+      const destructive = ordered.some((b) => b.style === 'destructive');
+      const badge: SheetOptions = destructive
+        ? { icon: 'alert-circle-outline', tone: 'danger' }
+        : { icon: 'information-circle-outline', tone: 'success' };
+      setSheet({ title, message, buttons: ordered, ...(options?.icon ? {} : badge), ...options });
       progress.value = withTiming(1, { duration: 320, easing: Easing.out(Easing.cubic) });
     },
     [progress],
@@ -134,11 +139,12 @@ function SheetLayer({ visible, onRequestClose, children }: PropsWithChildren<{ v
 const TONES = {
   success: { solid: colors.brand, soft: colors.brandSoft },
   warning: { solid: colors.accent, soft: colors.accentSoft },
+  danger: { solid: colors.danger, soft: colors.dangerSoft },
 };
 
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(11, 30, 20, 0.45)' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(11, 30, 20, 0.5)' },
   sheet: {
     backgroundColor: colors.card,
     borderTopLeftRadius: radius.lg + 8,
