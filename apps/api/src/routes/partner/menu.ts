@@ -24,6 +24,8 @@ export const createItemSchema = z.object({
   name: z.string().min(2).max(100),
   description: z.string().max(400).optional(),
   pricePaise: z.coerce.number().int().min(100).max(200000), // ₹1 to ₹2000
+  /** A lower price while the dish is on offer. */
+  offerPricePaise: z.coerce.number().int().min(100).max(200000).nullable().optional(),
   isVeg: z.boolean().default(true),
   allergens: z.string().max(150).optional(),
   dailyCapacity: z.coerce.number().int().min(1).max(1000).optional(),
@@ -33,7 +35,7 @@ export const createItemSchema = z.object({
 /** Dishes the partner kept after reviewing what was read from their menu card. */
 export const bulkItemsSchema = z.object({
   items: z
-    .array(createItemSchema.omit({ menuId: true, dailyCapacity: true, isAvailable: true }))
+    .array(createItemSchema.omit({ menuId: true, dailyCapacity: true, isAvailable: true, offerPricePaise: true }))
     .min(1, "Pick at least one dish")
     .max(MAX_CARD_DISHES),
 });
@@ -42,11 +44,20 @@ export const updateItemSchema = z.object({
   name: z.string().min(2).max(100).optional(),
   description: z.string().max(400).nullable().optional(),
   pricePaise: z.coerce.number().int().min(100).max(200000).optional(),
+  /** null ends the dish offer. */
+  offerPricePaise: z.coerce.number().int().min(100).max(200000).nullable().optional(),
   isVeg: z.boolean().optional(),
   allergens: z.string().max(150).nullable().optional(),
   dailyCapacity: z.coerce.number().int().min(1).max(1000).nullable().optional(),
   isAvailable: z.boolean().optional(),
 });
+
+/** A dish offer must be cheaper than the dish. */
+function checkOfferPrice(pricePaise: number, offerPricePaise: number | null) {
+  if (offerPricePaise !== null && offerPricePaise >= pricePaise) {
+    throw new AppError(400, "The offer price must be lower than the dish's price", "OFFER_PRICE_TOO_HIGH");
+  }
+}
 
 const photoUpload = multer({ limits: { fileSize: MAX_PHOTO_BYTES, files: 1 } }).single("photo");
 
@@ -229,6 +240,7 @@ export function createPartnerMenuRouter(config: AppConfig): Router {
     try {
       const partnerId = req.authPartner!.id;
       const body = createItemSchema.parse(req.body);
+      checkOfferPrice(body.pricePaise, body.offerPricePaise ?? null);
 
       // Verify or find menu belonging to this partner
       let menu = body.menuId
@@ -255,6 +267,7 @@ export function createPartnerMenuRouter(config: AppConfig): Router {
           name: body.name.trim(),
           description: body.description?.trim() || null,
           pricePaise: body.pricePaise,
+          offerPricePaise: body.offerPricePaise ?? null,
           isVeg: body.isVeg,
           allergens: body.allergens?.trim() || null,
           dailyCapacity: body.dailyCapacity ?? null,
@@ -293,6 +306,10 @@ export function createPartnerMenuRouter(config: AppConfig): Router {
       if (!item) {
         throw new AppError(404, "Menu item not found", "NOT_FOUND");
       }
+      const offerPricePaise = body.offerPricePaise !== undefined ? body.offerPricePaise : item.offerPricePaise;
+      // A new price at or below the offer price ends the offer; an offer price sent with it must be lower.
+      if (body.offerPricePaise !== undefined) checkOfferPrice(body.pricePaise ?? item.pricePaise, offerPricePaise);
+      const keepOffer = offerPricePaise !== null && offerPricePaise < (body.pricePaise ?? item.pricePaise);
 
       const updated = await prisma.menuItem.update({
         where: { id: item.id },
@@ -302,6 +319,7 @@ export function createPartnerMenuRouter(config: AppConfig): Router {
             ? { description: body.description?.trim() || null }
             : {}),
           ...(body.pricePaise !== undefined ? { pricePaise: body.pricePaise } : {}),
+          offerPricePaise: keepOffer ? offerPricePaise : null,
           ...(body.isVeg !== undefined ? { isVeg: body.isVeg } : {}),
           ...(body.allergens !== undefined
             ? { allergens: body.allergens?.trim() || null }

@@ -82,7 +82,14 @@ async function main() {
     create: {
       name: "Noida Sector 62",
       code: "noida-sector-62",
-      description: "Pilot locality placeholder",
+      kind: "area",
+      city: "Noida",
+      state: "Uttar Pradesh",
+      // Covers the demo kitchen and customer below.
+      latitude: 28.6273,
+      longitude: 77.3713,
+      radiusMeters: 3000,
+      description: "Pilot locality",
       isActive: true,
     },
   });

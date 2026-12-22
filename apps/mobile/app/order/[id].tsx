@@ -418,11 +418,24 @@ export default function OrderDetailsScreen() {
               <Text style={styles.itemName}>
                 {item.nameSnapshot} <Text style={styles.itemQty}>× {item.quantity}</Text>
               </Text>
-              <Text style={styles.itemPrice}>{rupees(item.pricePaiseSnapshot * item.quantity)}</Text>
+              <View style={styles.itemPriceCol}>
+                <Text style={styles.itemPrice}>{rupees(item.pricePaiseSnapshot * item.quantity)}</Text>
+                {item.originalPricePaise ? (
+                  <Text style={styles.itemPriceOld}>{rupees(item.originalPricePaise * item.quantity)}</Text>
+                ) : null}
+              </View>
             </View>
           ))}
           <View style={styles.divider} />
           <BillRow label="Item total" value={order.subtotalPaise} />
+          {(order.discountPaise ?? 0) > 0 && (
+            <View style={styles.billRow}>
+              <Text style={[styles.billLabel, styles.billSaving]} numberOfLines={2}>
+                Kitchen offer{order.offerLabel ? ` · ${order.offerLabel}` : ''}
+              </Text>
+              <Text style={[styles.billValue, styles.billSaving]}>−{rupees(order.discountPaise!)}</Text>
+            </View>
+          )}
           {order.fulfillment === 'delivery' && <BillRow label="Delivery fee" value={order.deliveryFeePaise} />}
           <BillRow label="Platform & packaging" value={order.platformFeePaise} />
           {order.taxPaise > 0 && <BillRow label="Taxes" value={order.taxPaise} />}
@@ -710,6 +723,9 @@ function BillRow({ label, value }: { label: string; value: number }) {
 }
 
 const styles = StyleSheet.create({
+  itemPriceCol: { alignItems: 'flex-end' },
+  itemPriceOld: { fontSize: 12, color: colors.muted, textDecorationLine: 'line-through' },
+  billSaving: { color: colors.brand, fontWeight: '700', flexShrink: 1 },
   sheetScroll: { flexGrow: 0 },
   sheetBody: { paddingTop: 14, gap: 12 },
   screen: { flex: 1, backgroundColor: colors.bg },

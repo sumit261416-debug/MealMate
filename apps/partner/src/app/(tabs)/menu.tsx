@@ -5,7 +5,7 @@ import { FadeOut } from 'react-native-reanimated';
 import { Button, Card, colors, enter, layout, Loading, radius, Tap, useSheet } from '@mealmate/ui';
 
 import { DishPhotoTile } from '@/components/DishPhotoTile';
-import type { Menu, MenuItem } from '@/lib/api';
+import type { Menu, MenuItem, Offers } from '@/lib/api';
 import { formatInr } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import { useResource } from '@/lib/use-resource';
@@ -14,6 +14,7 @@ export default function MenuScreen() {
   const { request } = useSession();
   const alert = useSheet();
   const menus = useResource<Menu[]>('/menu');
+  const offers = useResource<Offers>('/offer');
 
   if (!menus.data) return <Loading error={menus.error} />;
   const withoutPhoto = menus.data.reduce((sum, menu) => sum + menu.items.filter((item) => !item.imageUrl).length, 0);
@@ -74,6 +75,25 @@ export default function MenuScreen() {
         <Ionicons name="chevron-forward" size={18} color={colors.onDarkMuted} />
       </Tap>
 
+      <Tap onPress={() => router.push('/offers')} style={styles.offers}>
+        <View style={styles.offersIcon}>
+          <Ionicons name="pricetags" size={20} color={colors.accent} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={styles.offersTitle}>
+            {offers.data?.offer ? `${offers.data.offer.badge} is live` : 'Offers & discounts'}
+          </Text>
+          <Text style={styles.offersText} numberOfLines={2}>
+            {offers.data?.offer
+              ? offers.data.offer.label
+              : offers.data?.dishOffers.length
+                ? `${offers.data.dishOffers.length} dish${offers.data.dishOffers.length === 1 ? '' : 'es'} on offer · add an order discount`
+                : 'Give a discount to get more orders'}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Tap>
+
       {withoutPhoto > 0 && (
         <View style={styles.photoHint}>
           <Ionicons name="camera-outline" size={18} color={colors.accent} />
@@ -117,7 +137,15 @@ export default function MenuScreen() {
                   <Text style={styles.itemName}>{item.name}</Text>
                 </View>
                 <View style={styles.metaRow}>
-                  <Text style={styles.price}>{formatInr(item.pricePaise)}</Text>
+                  {item.offerPricePaise && item.offerPricePaise < item.pricePaise ? (
+                    <>
+                      <Text style={styles.price}>{formatInr(item.offerPricePaise)}</Text>
+                      <Text style={styles.priceOld}>{formatInr(item.pricePaise)}</Text>
+                      <Text style={styles.offerTag}>OFFER</Text>
+                    </>
+                  ) : (
+                    <Text style={styles.price}>{formatInr(item.pricePaise)}</Text>
+                  )}
                   {item.dailyCapacity ? <Text style={styles.meta}>{item.dailyCapacity}/day</Text> : null}
                   {!item.isAvailable && <Text style={styles.soldOutText}>Sold out</Text>}
                 </View>
@@ -151,6 +179,31 @@ const styles = StyleSheet.create({
   scanIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
   scanTitle: { color: colors.onDark, fontSize: 15, fontWeight: '800' },
   scanText: { color: colors.onDarkMuted, fontSize: 12, marginTop: 2 },
+  offers: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.lg,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(232, 133, 12, 0.25)',
+  },
+  offersIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  offersTitle: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  offersText: { color: colors.muted, fontSize: 12, marginTop: 2 },
+  priceOld: { fontSize: 12, color: colors.muted, textDecorationLine: 'line-through' },
+  offerTag: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    color: colors.onDark,
+    backgroundColor: colors.accent,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    overflow: 'hidden',
+    letterSpacing: 0.4,
+  },
   photoHint: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.accentSoft, borderRadius: radius.md, padding: 12 },
   photoHintText: { flex: 1, fontSize: 12.5, color: colors.text, lineHeight: 18 },
   content: { padding: 16, gap: 16 },

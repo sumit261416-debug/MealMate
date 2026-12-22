@@ -5,6 +5,7 @@ import { createPartnerDashboardRouter } from "./dashboard.js";
 import { createPartnerDocumentsRouter } from "./documents.js";
 import { createPartnerOrdersRouter } from "./orders.js";
 import { createPartnerMenuRouter } from "./menu.js";
+import { createPartnerOffersRouter } from "./offers.js";
 import { createPartnerSubscriptionsRouter } from "./subscriptions.js";
 import { createPartnerPayoutsRouter } from "./payouts.js";
 import { createPartnerProfileRouter } from "./profile.js";
@@ -19,6 +20,7 @@ export function createPartnerRouter(config: AppConfig): Router {
   router.use("/dashboard", createPartnerDashboardRouter());
   router.use("/orders", createPartnerOrdersRouter());
   router.use("/menu", createPartnerMenuRouter(config));
+  router.use("/offer", createPartnerOffersRouter());
   router.use("/subscriptions", createPartnerSubscriptionsRouter());
   router.use("/payouts", createPartnerPayoutsRouter());
   router.use("/profile", createPartnerProfileRouter());

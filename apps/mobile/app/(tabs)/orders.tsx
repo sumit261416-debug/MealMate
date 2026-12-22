@@ -14,7 +14,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { colors, enter, PulseDot, radius, shadow, Tap, useSheet, usePushReceived } from '@mealmate/ui';
 import { CustomerService, Order, payForOrder } from '@/lib/api';
-import { isLive, liveStatusText, statusLabel, UNPAID_STATUSES } from '@/lib/orders';
+import { isLive, liveStatusText, rupees, statusLabel, UNPAID_STATUSES } from '@/lib/orders';
 import { useBackToAccount } from '@/lib/back-to-account';
 
 export default function OrdersScreen() {
@@ -193,7 +193,7 @@ export default function OrdersScreen() {
                         {busyId === item.id ? (
                           <ActivityIndicator size="small" color={colors.onDark} />
                         ) : (
-                          <Text style={styles.payBtnText}>Pay ₹{item.totalPaise / 100}</Text>
+                          <Text style={styles.payBtnText}>Pay {rupees(item.totalPaise)}</Text>
                         )}
                       </Tap>
                       <Pressable hitSlop={8} disabled={busyId === item.id} onPress={() => cancel(item)}>
@@ -263,7 +263,7 @@ export default function OrdersScreen() {
                         : `📍 ${item.address?.pgName || 'PG'}${item.address?.roomFlat ? ` • Room ${item.address.roomFlat}` : ''}`}
                     </Text>
                   </View>
-                  <Text style={styles.totalAmount}>₹{item.totalPaise / 100}</Text>
+                  <Text style={styles.totalAmount}>{rupees(item.totalPaise)}</Text>
                 </View>
                 <View style={styles.detailsLink}>
                   <Text style={styles.detailsLinkText}>View details</Text>

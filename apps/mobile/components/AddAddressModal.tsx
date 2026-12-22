@@ -124,7 +124,13 @@ export function AddAddressModal({
       setFound(null);
       setShowErrors(false);
       onSaved(address);
-      alert('Address Saved', 'Your PG room address has been saved for all future tiffin deliveries.');
+      const area = address.serviceArea;
+      if (area && !area.serviceable) {
+        // Saved anyway, so it is ready once MealMate opens there.
+        alert('Address saved', `${area.message ?? 'MealMate isn’t available here yet.'} We’ll keep your address ready.`);
+      } else {
+        alert('Address Saved', 'Your PG room address has been saved for all future tiffin deliveries.');
+      }
     } catch (err) {
       setProblem(err instanceof Error ? err.message : 'Could not save the address. Please try again.');
     } finally {

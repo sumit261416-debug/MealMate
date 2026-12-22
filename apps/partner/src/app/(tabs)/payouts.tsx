@@ -31,6 +31,9 @@ export default function PayoutsScreen() {
               <Figure label="Delivery fees" value={`+ ${formatInr(summary.totalDeliveryFeesPaise)}`} />
               <Figure label="Platform fees" value={`− ${formatInr(summary.totalPlatformFeesPaise)}`} />
             </View>
+            {(summary.totalOfferDiscountPaise ?? 0) > 0 && (
+              <Text style={styles.heroMeta}>Food sales are after {formatInr(summary.totalOfferDiscountPaise!)} of your offer discounts</Text>
+            )}
           </Animated.View>
           <Text style={styles.section}>Earnings ledger</Text>
         </View>

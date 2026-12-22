@@ -20,6 +20,7 @@ export function createPartnerPayoutsRouter(): Router {
           id: true,
           status: true,
           subtotalPaise: true,
+          discountPaise: true,
           platformFeePaise: true,
           deliveryFeePaise: true,
           totalPaise: true,
@@ -33,7 +34,9 @@ export function createPartnerPayoutsRouter(): Router {
 
       // Payout breakdown:
       // Partner receives subtotal (food amount) minus platform commission (e.g. platformFeePaise or 10% standard commission)
-      const grossSalesPaise = orders.reduce((sum, o) => sum + o.subtotalPaise, 0);
+      // The kitchen pays for its own offers, so its sales are the food after the offer's discount.
+      const grossSalesPaise = orders.reduce((sum, o) => sum + o.subtotalPaise - o.discountPaise, 0);
+      const totalOfferDiscountPaise = orders.reduce((sum, o) => sum + o.discountPaise, 0);
       // The kitchen delivers its own orders, so it earns the delivery fee.
       const totalDeliveryFeesPaise = orders.reduce((sum, o) => sum + o.deliveryFeePaise, 0);
       const totalPlatformFeesPaise = orders.reduce(
@@ -47,13 +50,14 @@ export function createPartnerPayoutsRouter(): Router {
 
       // Ledger items
       const ledger = orders.map((o) => {
-        const netOrderPaise = o.subtotalPaise + o.deliveryFeePaise - o.platformFeePaise;
+        const netOrderPaise = o.subtotalPaise - o.discountPaise + o.deliveryFeePaise - o.platformFeePaise;
         return {
           orderId: o.id,
           date: o.createdAt,
           status: o.status,
           itemCount: o.items.reduce((s, i) => s + i.quantity, 0),
-          grossAmountPaise: o.subtotalPaise,
+          grossAmountPaise: o.subtotalPaise - o.discountPaise,
+          offerDiscountPaise: o.discountPaise,
           deliveryFeePaise: o.deliveryFeePaise,
           platformDeductionPaise: o.platformFeePaise,
           netEarningsPaise: netOrderPaise,
@@ -66,6 +70,7 @@ export function createPartnerPayoutsRouter(): Router {
           grossSalesPaise,
           totalDeliveryFeesPaise,
           totalPlatformFeesPaise,
+          totalOfferDiscountPaise,
           netPayablePaise,
           payoutStatus: "cycle_pending", // weekly / bi-weekly payout settlement
           nextSettlementDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),

@@ -15,7 +15,8 @@ export function PlacedOrderSummary({ order, paid }: { order: Order; paid: boolea
   const shown = order.items.slice(0, SHOWN_ITEMS);
   const more = order.items.length - shown.length;
   // The dishes add up to the subtotal; say what the rest of the total is for.
-  const extras = order.totalPaise - order.subtotalPaise;
+  const discount = order.discountPaise ?? 0;
+  const extras = order.totalPaise - order.subtotalPaise + discount;
   const extrasFor = [
     order.deliveryFeePaise > 0 && 'delivery',
     order.platformFeePaise > 0 && 'packaging',
@@ -86,6 +87,7 @@ export function PlacedOrderSummary({ order, paid }: { order: Order; paid: boolea
               Incl. {rupees(extras)} {extrasFor.join(' & ')}
             </Text>
           ) : null}
+          {discount > 0 ? <Text style={styles.saved}>Kitchen offer saved you {rupees(discount)}</Text> : null}
         </View>
         <Text style={styles.total}>{rupees(order.totalPaise)}</Text>
       </View>
@@ -128,6 +130,7 @@ const styles = StyleSheet.create({
   infoText: { fontSize: 13, lineHeight: 18, color: colors.muted },
   totalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   totalLabel: { fontSize: 14, fontWeight: '600', color: colors.muted },
+  saved: { fontSize: 12, fontWeight: '800', color: colors.brand, marginTop: 2 },
   totalNote: { fontSize: 12, color: colors.muted, marginTop: 1 },
   total: { fontSize: 18, fontWeight: '800', color: colors.text },
 });

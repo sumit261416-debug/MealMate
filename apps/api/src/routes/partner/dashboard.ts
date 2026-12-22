@@ -2,6 +2,7 @@ import { Router } from "express";
 import { sendError } from "../../lib/errors.js";
 import { indiaToday } from "../../lib/cancellation.js";
 import { prisma } from "../../lib/prisma.js";
+import { checkServiceArea } from "../../lib/service-areas.js";
 import { planMealsOn } from "./subscriptions.js";
 
 export function createPartnerDashboardRouter(): Router {
@@ -65,6 +66,7 @@ export function createPartnerDashboardRouter(): Router {
           },
           select: {
             subtotalPaise: true,
+            discountPaise: true,
             items: { select: { quantity: true } },
           },
         }),
@@ -98,10 +100,17 @@ export function createPartnerDashboardRouter(): Router {
         (sum, o) => sum + o.items.reduce((iSum, i) => iSum + i.quantity, 0),
         0,
       );
-      const todayGrossPaise = todayOrders.reduce((sum, o) => sum + o.subtotalPaise, 0);
+      const todayGrossPaise = todayOrders.reduce((sum, o) => sum + o.subtotalPaise - o.discountPaise, 0);
+
+      // Whether customers can order from the kitchen's area right now (null until its location is set).
+      const serviceArea =
+        partner?.latitude != null && partner.longitude != null
+          ? await checkServiceArea({ latitude: partner.latitude, longitude: partner.longitude })
+          : null;
 
       res.json({
         partner,
+        serviceArea,
         dishCount,
         hasFssai: fssaiCount > 0,
         counts: {

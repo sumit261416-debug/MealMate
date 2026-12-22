@@ -6,6 +6,7 @@ import { writeAuditLog } from "../../lib/audit.js";
 import { AppError, sendError } from "../../lib/errors.js";
 import { pointSchema } from "../../lib/geo.js";
 import { prisma } from "../../lib/prisma.js";
+import { checkServiceArea } from "../../lib/service-areas.js";
 import { deletePrivateFile } from "../../lib/storage.js";
 import { removeDishPhotoFile } from "../../lib/dish-photos.js";
 
@@ -51,7 +52,11 @@ export function createPartnerProfileRouter(): Router {
         },
       });
 
-      res.json(partner);
+      const serviceArea =
+        partner?.latitude != null && partner.longitude != null
+          ? await checkServiceArea({ latitude: partner.latitude, longitude: partner.longitude })
+          : null;
+      res.json(partner && { ...partner, serviceArea });
     } catch (error) {
       sendError(res, error);
     }

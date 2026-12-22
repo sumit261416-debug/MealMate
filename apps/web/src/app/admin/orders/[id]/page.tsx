@@ -22,6 +22,9 @@ type OrderDetail = {
   distanceMeters: number | null;
   totalPaise: number;
   subtotalPaise: number;
+  /** The kitchen offer's discount (older orders: 0). */
+  discountPaise?: number;
+  offerLabel?: string | null;
   deliveryFeePaise: number;
   platformFeePaise: number;
   taxPaise: number;
@@ -229,6 +232,14 @@ export default function OrderDetailPage() {
                 ["Area", data.serviceArea?.name ?? "—"],
                 ["Created", formatDateTime(data.createdAt)],
                 ["Subtotal", formatInrFromPaise(data.subtotalPaise)],
+                ...(data.discountPaise
+                  ? [
+                      [
+                        "Kitchen offer",
+                        `− ${formatInrFromPaise(data.discountPaise)}${data.offerLabel ? ` (${data.offerLabel})` : ""}`,
+                      ] as [string, string],
+                    ]
+                  : []),
                 ["Delivery fee", formatInrFromPaise(data.deliveryFeePaise)],
                 ["Platform fee", formatInrFromPaise(data.platformFeePaise)],
                 ["Tax", formatInrFromPaise(data.taxPaise)],

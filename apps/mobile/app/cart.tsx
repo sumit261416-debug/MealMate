@@ -20,7 +20,9 @@ import {
   clearCart,
   CustomerAddress,
   CustomerService,
+  dishPrice,
   Fulfillment,
+  kitchenDiscount,
   KitchenSearch,
   MealSlot,
   getCart,
@@ -34,7 +36,7 @@ import { AddAddressModal } from '@/components/AddAddressModal';
 import { PlacedOrderSummary } from '@/components/PlacedOrderSummary';
 import { getChosenArea } from '@/lib/area';
 import { usePinAreas } from '@/lib/pin-areas';
-import { orderNumber } from '@/lib/orders';
+import { orderNumber, rupees } from '@/lib/orders';
 
 /** A step that still stops the order, in the order the sections appear on screen. */
 type Missing = 'slot' | 'address' | 'pin' | 'kitchen';
@@ -178,7 +180,13 @@ export default function CartScreen() {
     offered[fulfillment] ? fulfillment : fulfillment === 'delivery' ? 'pickup' : 'delivery';
   const deliveryFeePaise = mode === 'delivery' ? shown?.deliveryFeePaise ?? 0 : 0;
   const platformFeePaise = shown?.platformFeePaise ?? 0;
-  const grandTotalPaise = subtotalPaise + deliveryFeePaise + platformFeePaise;
+  // The kitchen's offer, priced as the API will price the order.
+  const offer = shownKitchen?.offer ?? null;
+  const discountPaise = kitchenDiscount(offer, subtotalPaise);
+  const offerShortBy = offer && discountPaise === 0 ? offer.minOrderPaise - subtotalPaise : 0;
+  const dishSavingsPaise = cartItems.reduce((sum, c) => sum + (c.item.pricePaise - dishPrice(c.item)) * c.quantity, 0);
+  const savedPaise = discountPaise + dishSavingsPaise;
+  const grandTotalPaise = subtotalPaise - discountPaise + deliveryFeePaise + platformFeePaise;
 
   const selectedAddress = addresses.find((a) => a.id === selectedAddressId);
   const mealSlotId = mealSlots.find((s) => s.code === mealSlot)?.id;
@@ -321,9 +329,12 @@ export default function CartScreen() {
               ) : null}
               <View style={{ flex: 1, paddingRight: 8 }}>
                 <Text style={styles.itemName}>{cartItem.item.name}</Text>
-                <Text style={styles.itemPrice}>
-                  ₹{(cartItem.item.pricePaise * cartItem.quantity) / 100}
-                </Text>
+                <View style={styles.itemPriceRow}>
+                  <Text style={styles.itemPrice}>{rupees(dishPrice(cartItem.item) * cartItem.quantity)}</Text>
+                  {dishPrice(cartItem.item) < cartItem.item.pricePaise && (
+                    <Text style={styles.itemPriceOld}>{rupees(cartItem.item.pricePaise * cartItem.quantity)}</Text>
+                  )}
+                </View>
               </View>
 
               <View style={styles.stepper}>
@@ -493,13 +504,34 @@ export default function CartScreen() {
           />
         </Animated.View>
 
+        {/* The kitchen's offer: applied, or how much more unlocks it */}
+        {offer && (
+          <Animated.View entering={enter(6)} layout={layout} style={[styles.offerCard, discountPaise > 0 && styles.offerCardOn]}>
+            <View style={[styles.offerIcon, discountPaise > 0 && styles.offerIconOn]}>
+              <Ionicons name={discountPaise > 0 ? 'checkmark' : 'pricetag'} size={18} color={discountPaise > 0 ? colors.onDark : colors.accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.offerTitle}>
+                {discountPaise > 0 ? `${rupees(discountPaise)} off applied` : `Add ${rupees(offerShortBy)} more to get ${offer.percent}% off`}
+              </Text>
+              <Text style={styles.offerSub}>{offer.label}</Text>
+            </View>
+          </Animated.View>
+        )}
+
         {/* Bill Breakdown */}
         <Animated.View entering={enter(6)} style={styles.card}>
           <Text style={styles.cardHeading}>Bill Breakdown</Text>
           <View style={styles.billRow}>
             <Text style={styles.billLabel}>Item Subtotal</Text>
-            <Text style={styles.billValue}>₹{subtotalPaise / 100}</Text>
+            <Text style={styles.billValue}>{rupees(subtotalPaise)}</Text>
           </View>
+          {discountPaise > 0 && (
+            <View style={styles.billRow}>
+              <Text style={[styles.billLabel, styles.billSaving]}>Kitchen offer ({offer!.percent}% off)</Text>
+              <Text style={[styles.billValue, styles.billSaving]}>−{rupees(discountPaise)}</Text>
+            </View>
+          )}
           <View style={styles.billRow}>
             <Text style={styles.billLabel}>{mode === 'delivery' ? 'Kitchen delivery fee' : 'Self pickup'}</Text>
             <Text style={styles.billValue}>₹{deliveryFeePaise / 100}</Text>
@@ -510,8 +542,14 @@ export default function CartScreen() {
           </View>
           <View style={[styles.billRow, styles.grandTotalRow]}>
             <Text style={styles.grandTotalLabel}>To Pay</Text>
-            <Text style={styles.grandTotalValue}>₹{grandTotalPaise / 100}</Text>
+            <Text style={styles.grandTotalValue}>{rupees(grandTotalPaise)}</Text>
           </View>
+          {savedPaise > 0 && (
+            <View style={styles.savedBanner}>
+              <Ionicons name="sparkles" size={14} color={colors.brand} />
+              <Text style={styles.savedText}>You save {rupees(savedPaise)} on this order</Text>
+            </View>
+          )}
         </Animated.View>
 
         {/* Checkout Button */}
@@ -524,7 +562,7 @@ export default function CartScreen() {
           ) : (
             <View style={styles.orderBtnContent}>
               <Text style={styles.orderBtnText}>{paymentNote ? 'Pay Now' : 'Confirm & Pay'}</Text>
-              <Text style={styles.orderBtnPrice}>₹{grandTotalPaise / 100} ➔</Text>
+              <Text style={styles.orderBtnPrice}>{rupees(grandTotalPaise)} ➔</Text>
             </View>
           )}
         </Tap>
@@ -654,6 +692,36 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
   },
+  itemPriceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  itemPriceOld: { fontSize: 12.5, color: colors.muted, textDecorationLine: 'line-through' },
+  offerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
+  offerCardOn: { borderStyle: 'solid', borderColor: colors.brand, backgroundColor: colors.brandSoft },
+  offerIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  offerIconOn: { backgroundColor: colors.brand },
+  offerTitle: { fontSize: 14.5, fontWeight: '800', color: colors.text },
+  offerSub: { fontSize: 12.5, color: colors.muted, marginTop: 1 },
+  billSaving: { color: colors.brand, fontWeight: '700' },
+  savedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 10,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    backgroundColor: colors.brandSoft,
+  },
+  savedText: { fontSize: 13, fontWeight: '800', color: colors.brand },
   itemPrice: {
     fontSize: 13,
     fontWeight: '600',

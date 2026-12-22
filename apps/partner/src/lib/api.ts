@@ -75,6 +75,14 @@ export type Order = {
 
 export type OrderPage = { total: number; items: Order[] };
 
+/** Admins switch MealMate on and off per city and locality. */
+export type ServiceAreaCheck = {
+  status: 'open' | 'paused' | 'outside' | 'unrestricted';
+  serviceable: boolean;
+  area: { id: string; name: string; kind: 'city' | 'area'; city: string | null; state: string | null } | null;
+  message: string | null;
+};
+
 export type Dashboard = {
   partner: {
     businessName: string;
@@ -84,6 +92,8 @@ export type Dashboard = {
     longitude: number | null;
     isOpen: boolean;
   };
+  /** Whether customers can order from the kitchen's area (null until its location is set; older APIs leave it out). */
+  serviceArea?: ServiceAreaCheck | null;
   dishCount: number;
   hasFssai: boolean;
   counts: {
@@ -106,6 +116,8 @@ export type MenuItem = {
   name: string;
   description: string | null;
   pricePaise: number;
+  /** A lower price while the dish is on offer (null: no offer). */
+  offerPricePaise?: number | null;
   isVeg: boolean;
   allergens: string | null;
   dailyCapacity: number | null;
@@ -116,12 +128,31 @@ export type MenuItem = {
 
 export type Menu = { id: string; title: string; isPublished: boolean; items: MenuItem[] };
 
+export type KitchenOffer = {
+  percent: number;
+  maxDiscountPaise: number | null;
+  minOrderPaise: number;
+  endsAt: string | null;
+  label: string;
+  badge: string;
+};
+
+/** GET /partner/offer */
+export type Offers = {
+  offer: KitchenOffer | null;
+  endedOffer: Omit<KitchenOffer, 'label' | 'badge'> | null;
+  dishOffers: { id: string; name: string; pricePaise: number; offerPricePaise: number; isAvailable: boolean; savePercent: number }[];
+  limits: { minPercent: number; maxPercent: number; minCapPaise: number; maxCapPaise: number; maxMinOrderPaise: number; maxDays: number };
+};
+
 export type Payouts = {
   summary: {
     totalEligibleOrders: number;
     grossSalesPaise: number;
     totalDeliveryFeesPaise: number;
     totalPlatformFeesPaise: number;
+    /** What the kitchen's offers took off its sales (older APIs leave it out). */
+    totalOfferDiscountPaise?: number;
     netPayablePaise: number;
     nextSettlementDate: string;
   };

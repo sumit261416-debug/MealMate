@@ -86,6 +86,7 @@ function RootNavigator() {
         <Stack.Screen name="plan-settings" options={{ title: 'Plan settings' }} />
         <Stack.Screen name="add-item" options={{ title: 'New dish', presentation: 'modal', ...headers.close }} />
         <Stack.Screen name="scan-menu" options={{ title: 'Scan menu card', presentation: 'modal', ...headers.close }} />
+        <Stack.Screen name="offers" options={{ title: 'Offers & discounts' }} />
       </Stack.Protected>
       <Stack.Protected guard={!token}>
         <Stack.Screen name="login" options={{ headerShown: false, animation: 'fade' }} />

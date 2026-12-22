@@ -28,7 +28,9 @@ import { apiOrigin, withImageUrl } from "../../lib/dish-photos.js";
 import { prisma } from "../../lib/prisma.js";
 import { createRequireAuth, requireRoles } from "../../middleware/auth.js";
 import { createCustomerPlansRouter } from "./plans.js";
+import { activeKitchenOffer, dishPrice, kitchenDiscount, validOfferPrice } from "../../lib/offers.js";
 import { quotePlan } from "../../lib/meal-plans.js";
+import { assertServiceable, checkPoint, loadAreas } from "../../lib/service-areas.js";
 
 /** Kitchen details a customer sees once they have ordered: to call it, find it, or pick up. */
 const orderedKitchenSelect = {
@@ -133,7 +135,19 @@ export function createCustomerRouter(config: AppConfig): Router {
       const { lat, lng } = nearbySchema.parse(req.query);
       const origin = { latitude: lat, longitude: lng };
       const mediaOrigin = apiOrigin(req);
-      const policy = await getOpsPolicy();
+      const [policy, areas] = await Promise.all([getOpsPolicy(), loadAreas()]);
+      // Is MealMate running here? When not, the app shows why instead of kitchens.
+      const serviceArea = checkPoint(areas, origin);
+      const fees = {
+        radiusMeters: policy.serviceRadiusMeters,
+        deliveryFeePaise: policy.deliveryFeePaise,
+        platformFeePaise: policy.platformFeePaise,
+        serviceArea,
+      };
+      if (!serviceArea.serviceable) {
+        res.json({ ...fees, kitchens: [] });
+        return;
+      }
 
       const kitchens = await prisma.kitchenPartner.findMany({
         where: { status: "approved", isOpen: true, ...boundingBox(origin, policy.serviceRadiusMeters) },
@@ -148,6 +162,10 @@ export function createCustomerRouter(config: AppConfig): Router {
           planMealPricePaise: true,
           planThali: true,
           planSlots: true,
+          offerPercent: true,
+          offerMaxPaise: true,
+          offerMinOrderPaise: true,
+          offerEndsAt: true,
           menus: {
             where: { isPublished: true },
             include: {
@@ -158,13 +176,15 @@ export function createCustomerRouter(config: AppConfig): Router {
       });
 
       res.json({
-        radiusMeters: policy.serviceRadiusMeters,
-        deliveryFeePaise: policy.deliveryFeePaise,
-        platformFeePaise: policy.platformFeePaise,
+        ...fees,
         kitchens: kitchens
+          // A kitchen in a paused area (e.g. just across a closed city's edge) can't take orders.
+          .filter((kitchen) => checkPoint(areas, { latitude: kitchen.latitude!, longitude: kitchen.longitude! }).serviceable)
           // The bounding box only matches rows with coordinates.
-          .map(({ latitude, longitude, menus, offersPlans, planMealPricePaise, planThali, planSlots, ...kitchen }) => ({
+          .map(({ latitude, longitude, menus, offersPlans, planMealPricePaise, planThali, planSlots, offerPercent, offerMaxPaise, offerMinOrderPaise, offerEndsAt, ...kitchen }) => ({
             ...kitchen,
+            // The kitchen's running offer on the whole order, if any.
+            offer: activeKitchenOffer({ offerPercent, offerMaxPaise, offerMinOrderPaise, offerEndsAt }),
             // What this kitchen's meal plans cost (null when it doesn't sell plans).
             plans: offersPlans
               ? {
@@ -173,7 +193,10 @@ export function createCustomerRouter(config: AppConfig): Router {
                   options: [quotePlan("weekly", planMealPricePaise), quotePlan("monthly", planMealPricePaise)],
                 }
               : null,
-            menus: menus.map((menu) => ({ ...menu, items: menu.items.map((item) => withImageUrl(item, mediaOrigin)) })),
+            menus: menus.map((menu) => ({
+              ...menu,
+              items: menu.items.map((item) => withImageUrl({ ...item, offerPricePaise: validOfferPrice(item) }, mediaOrigin)),
+            })),
             distanceMeters: distanceMeters(origin, { latitude: latitude!, longitude: longitude! }),
           }))
           .filter((kitchen) => kitchen.distanceMeters <= policy.serviceRadiusMeters)
@@ -204,6 +227,7 @@ export function createCustomerRouter(config: AppConfig): Router {
   router.post("/addresses", requireAuth, requireCustomer, async (req, res) => {
     try {
       const body = createAddressSchema.parse(req.body);
+      const areaCheck = checkPoint(await loadAreas(), body);
 
       // If set as default, remove isDefault from previous addresses
       if (body.isDefault) {
@@ -225,11 +249,13 @@ export function createCustomerRouter(config: AppConfig): Router {
           instructions: body.instructions?.trim() || null,
           latitude: body.latitude,
           longitude: body.longitude,
+          serviceAreaId: areaCheck.area?.id ?? null,
           isDefault: body.isDefault,
         },
       });
 
-      res.status(201).json(address);
+      // The address is saved either way; the app warns when MealMate isn't running there yet.
+      res.status(201).json({ ...address, serviceArea: areaCheck });
     } catch (error) {
       sendError(res, error);
     }
@@ -361,6 +387,10 @@ export function createCustomerRouter(config: AppConfig): Router {
           "OUT_OF_RANGE",
         );
       }
+      const serviceAreaId = await assertServiceable(
+        { latitude: address.latitude, longitude: address.longitude },
+        { latitude: partner.latitude, longitude: partner.longitude },
+      );
       if (!(body.fulfillment === "delivery" ? partner.offersDelivery : partner.offersPickup)) {
         throw new AppError(400, `This kitchen does not offer ${body.fulfillment}`, "FULFILLMENT_UNAVAILABLE");
       }
@@ -381,23 +411,27 @@ export function createCustomerRouter(config: AppConfig): Router {
 
       const itemPriceMap = new Map(menuItems.map((m) => [m.id, m]));
 
-      // Calculate subtotal
+      // Food subtotal at today's prices, with dish offers.
       let subtotalPaise = 0;
       const orderItemsData = body.items.map((reqItem) => {
         const item = itemPriceMap.get(reqItem.menuItemId)!;
-        const linePricePaise = item.pricePaise * reqItem.quantity;
-        subtotalPaise += linePricePaise;
+        const price = dishPrice(item);
+        subtotalPaise += price * reqItem.quantity;
         return {
           menuItemId: item.id,
           nameSnapshot: item.name,
-          pricePaiseSnapshot: item.pricePaise,
+          pricePaiseSnapshot: price,
+          originalPricePaise: price < item.pricePaise ? item.pricePaise : null,
           quantity: reqItem.quantity,
         };
       });
 
+      // The kitchen's offer comes off the food only, never the fees.
+      const offer = activeKitchenOffer(partner);
+      const discountPaise = kitchenDiscount(offer, subtotalPaise);
       const deliveryFeePaise = body.fulfillment === "delivery" ? policy.deliveryFeePaise : 0;
       const platformFeePaise = policy.platformFeePaise;
-      const totalPaise = subtotalPaise + deliveryFeePaise + platformFeePaise;
+      const totalPaise = subtotalPaise - discountPaise + deliveryFeePaise + platformFeePaise;
 
       const deliveryDate = body.deliveryDate ? new Date(body.deliveryDate) : indiaToday();
 
@@ -408,12 +442,15 @@ export function createCustomerRouter(config: AppConfig): Router {
             customerId,
             partnerId: partner.id,
             addressId: address.id,
+            serviceAreaId,
             mealSlotId: mealSlot.id,
             // The kitchen sees it once it is paid (see POST /orders/:id/pay).
             status: "pending_payment",
             fulfillment: body.fulfillment,
             distanceMeters: distance,
             subtotalPaise,
+            discountPaise,
+            offerLabel: discountPaise > 0 ? offer!.label : null,
             deliveryFeePaise,
             platformFeePaise,
             totalPaise,
@@ -469,7 +506,11 @@ export function createCustomerRouter(config: AppConfig): Router {
       }
       const order = await prisma.order.findFirst({
         where: { id: req.params.id as string, customerId: req.authUser!.id },
-        include: { payments: { orderBy: { createdAt: "desc" } } },
+        include: {
+          payments: { orderBy: { createdAt: "desc" } },
+          address: { select: { latitude: true, longitude: true } },
+          partner: { select: { latitude: true, longitude: true } },
+        },
       });
       if (!order) throw new AppError(404, "Order not found", "NOT_FOUND");
       if (order.payments.some((p) => p.status === "succeeded")) {
@@ -481,6 +522,11 @@ export function createCustomerRouter(config: AppConfig): Router {
       if (Date.now() - order.createdAt.getTime() > PAYMENT_WINDOW_MS) {
         await expireUnpaidOrders(order.customerId);
         throw new AppError(409, "This order wasn't paid in time. Please place it again.", "ORDER_EXPIRED");
+      }
+      // The area may have been switched off since the order was placed.
+      const { address: to, partner: from } = order;
+      if (to?.latitude != null && to.longitude != null && from.latitude != null && from.longitude != null) {
+        await assertServiceable({ latitude: to.latitude, longitude: to.longitude }, { latitude: from.latitude, longitude: from.longitude });
       }
 
       // One gateway order per MealMate order, reused for retries, so it can never be paid twice.

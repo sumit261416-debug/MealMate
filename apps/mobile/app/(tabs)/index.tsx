@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -26,25 +26,45 @@ import {
   CustomerAddress,
   CustomerService,
   devicePoint,
+  dishPrice,
   formatDistance,
   getCart,
   getCartCount,
   getCartTotalPaise,
   Kitchen,
+  KitchenOffer,
   MealSlot,
   MenuItem,
   placeName,
   removeFromCart,
+  ServiceAreaCheck,
   subscribeCart,
 } from '@/lib/api';
 import { AddAddressModal } from '@/components/AddAddressModal';
 import { CURRENT_LOCATION, LocationPicker } from '@/components/LocationPicker';
 import { getChosenArea, setChosenArea } from '@/lib/area';
+import { rupees } from '@/lib/orders';
+
+/** "Till 31 Dec" for an offer with an end date. */
+function offerUntil(offer: KitchenOffer) {
+  if (!offer.endsAt) return null;
+  return `Till ${new Date(offer.endsAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}`;
+}
+
+/** Dishes of this kitchen with a lower offer price. */
+function dishDeals(kitchen: Kitchen) {
+  return kitchen.menus.flatMap((menu) => menu.items).filter((item) => dishPrice(item) < item.pricePaise);
+}
 
 export default function HomeScreen() {
   const router = useRouter();
+  const listRef = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
+  // Where each kitchen card sits in the list, so an offer card can scroll to it.
+  const kitchenY = useRef<Record<string, number>>({});
   const [kitchens, setKitchens] = useState<Kitchen[]>([]);
   const [radiusMeters, setRadiusMeters] = useState<number>();
+  // Set when MealMate isn't running at the chosen place (city switched off, or not launched there yet).
+  const [closedHere, setClosedHere] = useState<ServiceAreaCheck | null>(null);
   const [deliverTo, setDeliverTo] = useState<CustomerAddress>();
   // Where kitchens are listed around: an address id or CURRENT_LOCATION. Unset: the default address.
   const [around, setAround] = useState<string | undefined>(getChosenArea);
@@ -116,6 +136,7 @@ export default function HomeScreen() {
       setHereName(name);
       setKitchens(search.kitchens);
       setRadiusMeters(search.radiusMeters);
+      setClosedHere(search.serviceArea && !search.serviceArea.serviceable ? search.serviceArea : null);
     } catch (err) {
       if (stale()) return;
       setError({
@@ -240,6 +261,7 @@ export default function HomeScreen() {
         </Animated.View>
       ) : (
         <Animated.ScrollView
+          ref={listRef}
           style={[styles.scroll, dimStyle]}
           pointerEvents={switching ? 'none' : 'auto'}
           contentContainerStyle={styles.scrollContent}
@@ -257,10 +279,71 @@ export default function HomeScreen() {
             </View>
           </Animated.View>
 
+          {/* Offers near you */}
+          {kitchens.some((k) => k.offer || dishDeals(k).length > 0) && (
+            <Animated.View entering={enter(2)} style={styles.offersBlock}>
+              <View style={styles.offersHead}>
+                <Ionicons name="pricetags" size={16} color={colors.accent} />
+                <Text style={styles.offersHeading}>Offers near you</Text>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.offersRow}>
+                {kitchens
+                  .filter((k) => k.offer || dishDeals(k).length > 0)
+                  .map((k) => {
+                    const deals = dishDeals(k);
+                    const until = k.offer && offerUntil(k.offer);
+                    return (
+                      <Tap
+                        key={k.id}
+                        style={styles.offerTile}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${k.businessName}: ${k.offer?.label ?? `${deals.length} dishes on offer`}`}
+                        onPress={() => listRef.current?.scrollTo({ y: Math.max(0, (kitchenY.current[k.id] ?? 0) - 8), animated: true })}>
+                        <View style={styles.offerTileGlow} />
+                        <Text style={styles.offerTileBadge}>{k.offer ? k.offer.badge : 'DISH DEALS'}</Text>
+                        <Text style={styles.offerTileName} numberOfLines={1}>{k.businessName}</Text>
+                        <Text style={styles.offerTileText} numberOfLines={2}>
+                          {k.offer
+                            ? k.offer.label
+                            : `${deals.length} ${deals.length === 1 ? 'dish' : 'dishes'} at a lower price`}
+                        </Text>
+                        {until || (k.offer && deals.length > 0) ? (
+                          <Text style={styles.offerTileFoot} numberOfLines={1}>
+                            {[until, k.offer && deals.length > 0 ? `+ ${deals.length} dish deals` : null].filter(Boolean).join(' · ')}
+                          </Text>
+                        ) : null}
+                      </Tap>
+                    );
+                  })}
+              </ScrollView>
+            </Animated.View>
+          )}
+
           {/* Kitchens & Menus List */}
           <Text style={styles.sectionHeading}>Today’s Available Tiffin Kitchens</Text>
 
-          {kitchens.length === 0 ? (
+          {closedHere ? (
+            <Animated.View entering={enter(2)} style={[styles.emptyCard, styles.closedCard]}>
+              <View style={styles.closedIcon}>
+                <Ionicons
+                  name={closedHere.status === 'paused' ? 'pause-circle-outline' : 'map-outline'}
+                  size={30}
+                  color={colors.brandDark}
+                />
+              </View>
+              <Text style={styles.emptyTitle}>
+                {closedHere.status === 'paused'
+                  ? `Paused in ${closedHere.area?.name ?? 'your area'}`
+                  : 'Not in your area yet'}
+              </Text>
+              <Text style={styles.emptySub}>{closedHere.message}</Text>
+              {addresses.length > 0 ? (
+                <Tap style={styles.closedBtn} onPress={() => setPickerOpen(true)} accessibilityRole="button">
+                  <Text style={styles.closedBtnText}>Try another address</Text>
+                </Tap>
+              ) : null}
+            </Animated.View>
+          ) : kitchens.length === 0 ? (
             <Animated.View entering={enter(2)} style={styles.emptyCard}>
               <Ionicons name="restaurant-outline" size={38} color={colors.muted} />
               <Text style={styles.emptyTitle}>No kitchens near you yet</Text>
@@ -270,7 +353,13 @@ export default function HomeScreen() {
             </Animated.View>
           ) : (
             kitchens.map((kitchen, i) => (
-              <Animated.View key={kitchen.id} entering={enter(i + 2)} style={styles.kitchenCard}>
+              <Animated.View
+                key={kitchen.id}
+                entering={enter(i + 2)}
+                style={styles.kitchenCard}
+                onLayout={(e) => {
+                  kitchenY.current[kitchen.id] = e.nativeEvent.layout.y;
+                }}>
                 {/* Kitchen Header */}
                 <View style={styles.kitchenHeader}>
                   <View style={{ flex: 1 }}>
@@ -285,6 +374,19 @@ export default function HomeScreen() {
                     </Text>
                   </View>
                 </View>
+
+                {kitchen.offer && (
+                  <View style={styles.kitchenOffer}>
+                    <View style={styles.kitchenOfferBadge}>
+                      <Ionicons name="pricetag" size={12} color={colors.onDark} />
+                      <Text style={styles.kitchenOfferBadgeText}>{kitchen.offer.badge}</Text>
+                    </View>
+                    <Text style={styles.kitchenOfferText} numberOfLines={2}>
+                      {kitchen.offer.label}
+                      {offerUntil(kitchen.offer) ? ` · ${offerUntil(kitchen.offer)}` : ''}
+                    </Text>
+                  </View>
+                )}
 
                 {/* Kitchen Dishes */}
                 <View style={styles.dishesList}>
@@ -306,7 +408,17 @@ export default function HomeScreen() {
                               <Text style={styles.dishName}>{item.name}</Text>
                             </View>
 
-                            <Text style={styles.dishPrice}>₹{item.pricePaise / 100}</Text>
+                            {dishPrice(item) < item.pricePaise ? (
+                              <View style={styles.dishPriceRow}>
+                                <Text style={styles.dishPrice}>{rupees(dishPrice(item))}</Text>
+                                <Text style={styles.dishPriceOld}>{rupees(item.pricePaise)}</Text>
+                                <Text style={styles.dishSave}>
+                                  {Math.round((1 - dishPrice(item) / item.pricePaise) * 100)}% OFF
+                                </Text>
+                              </View>
+                            ) : (
+                              <Text style={styles.dishPrice}>{rupees(item.pricePaise)}</Text>
+                            )}
 
                             {item.description ? (
                               <Text style={styles.dishDesc} numberOfLines={2}>
@@ -639,6 +751,68 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
   },
+  dishPriceRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  dishPriceOld: { fontSize: 12.5, color: colors.muted, textDecorationLine: 'line-through', marginTop: 4 },
+  dishSave: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    color: colors.accent,
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: 'hidden',
+    marginTop: 4,
+    letterSpacing: 0.3,
+  },
+  kitchenOffer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 12,
+    padding: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(232, 133, 12, 0.25)',
+  },
+  kitchenOfferBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: colors.accent,
+  },
+  kitchenOfferBadgeText: { fontSize: 11.5, fontWeight: '900', color: colors.onDark, letterSpacing: 0.3 },
+  kitchenOfferText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: colors.text, lineHeight: 17 },
+  offersBlock: { marginBottom: 18 },
+  offersHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
+  offersHeading: { fontSize: 17, fontWeight: '800', color: colors.text },
+  offersRow: { gap: 10, paddingRight: 4 },
+  offerTile: {
+    width: 220,
+    padding: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.brandDark,
+    overflow: 'hidden',
+    gap: 4,
+  },
+  offerTileGlow: {
+    position: 'absolute',
+    top: -40,
+    right: -30,
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: colors.accentBright,
+    opacity: 0.22,
+  },
+  offerTileBadge: { fontSize: 20, fontWeight: '900', color: colors.accentBright, letterSpacing: 0.3 },
+  offerTileName: { fontSize: 14, fontWeight: '800', color: colors.onDark },
+  offerTileText: { fontSize: 12, color: colors.onDarkMuted, lineHeight: 16 },
+  offerTileFoot: { fontSize: 11, fontWeight: '700', color: colors.accentBright, marginTop: 2 },
   dishPrice: {
     fontSize: 14,
     fontWeight: '800',
@@ -756,6 +930,30 @@ const styles = StyleSheet.create({
     padding: 30,
     alignItems: 'center',
     ...shadow,
+  },
+  closedCard: {
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  closedIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closedBtn: {
+    marginTop: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: colors.brandDark,
+  },
+  closedBtnText: {
+    color: colors.onDark,
+    fontWeight: '700',
+    fontSize: 13,
   },
   emptyTitle: {
     fontSize: 15,

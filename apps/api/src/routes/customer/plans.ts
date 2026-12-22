@@ -25,6 +25,7 @@ import {
 } from "../../lib/meal-plans.js";
 import { notifyPlanChanged } from "../../lib/notifications.js";
 import { getOpsPolicy } from "../../lib/ops-policy.js";
+import { assertServiceable } from "../../lib/service-areas.js";
 import {
   createRazorpayOrder,
   isAllowedReturnUrl,
@@ -201,6 +202,10 @@ export function createCustomerPlansRouter(config: AppConfig): Router {
           "OUT_OF_RANGE",
         );
       }
+      await assertServiceable(
+        { latitude: address.latitude, longitude: address.longitude },
+        { latitude: partner.latitude, longitude: partner.longitude },
+      );
 
       const open = firstOpenDate(slot);
       const startDate = body.startDate ? new Date(`${body.startDate}T00:00:00Z`) : open;
@@ -284,7 +289,11 @@ export function createCustomerPlansRouter(config: AppConfig): Router {
       await expireUnpaidPlans(customerId);
       const plan = await prisma.subscription.findFirst({
         where: { id: req.params.id as string, customerId },
-        include: { payments: { orderBy: { createdAt: "desc" } } },
+        include: {
+          payments: { orderBy: { createdAt: "desc" } },
+          address: { select: { latitude: true, longitude: true } },
+          partner: { select: { latitude: true, longitude: true } },
+        },
       });
       if (!plan) throw new AppError(404, "Meal plan not found", "NOT_FOUND");
       if (plan.payments.some((p) => p.status === "succeeded")) {
@@ -292,6 +301,11 @@ export function createCustomerPlansRouter(config: AppConfig): Router {
       }
       if (plan.status !== "pending_payment") {
         throw new AppError(409, "This plan wasn't paid in time. Please choose it again.", "PLAN_NOT_PAYABLE");
+      }
+      // The area may have been switched off since the plan was chosen.
+      const { address: to, partner: from } = plan;
+      if (to?.latitude != null && to.longitude != null && from.latitude != null && from.longitude != null) {
+        await assertServiceable({ latitude: to.latitude, longitude: to.longitude }, { latitude: from.latitude, longitude: from.longitude });
       }
 
       // One gateway order per plan, reused for retries, so it can never be paid twice.

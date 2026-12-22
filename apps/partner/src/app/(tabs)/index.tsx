@@ -45,6 +45,8 @@ export default function KitchenScreen() {
 
   const { partner, counts, ordersBySlot } = dashboard.data;
   const approved = partner.status === 'approved';
+  // MealMate is switched off where the kitchen is, or hasn't opened there.
+  const areaClosed = dashboard.data.serviceArea && !dashboard.data.serviceArea.serviceable ? dashboard.data.serviceArea : null;
   const orders = slot ? queue.data.items.filter((order) => order.mealSlot?.code === slot) : queue.data.items;
   const reload = () => Promise.all([dashboard.reload(), queue.reload()]);
 
@@ -94,7 +96,11 @@ export default function KitchenScreen() {
               <View style={styles.statusPill}>
                 {partner.isOpen ? <PulseDot color="#4ade80" /> : <View style={styles.closedDot} />}
                 <Animated.Text key={String(partner.isOpen)} entering={FadeIn} style={styles.statusText}>
-                  {partner.isOpen ? 'Open · taking orders' : 'Closed · hidden from customers'}
+                  {!partner.isOpen
+                    ? 'Closed · hidden from customers'
+                    : areaClosed
+                      ? 'Open · area paused by MealMate'
+                      : 'Open · taking orders'}
                 </Animated.Text>
               </View>
             )}
@@ -108,6 +114,30 @@ export default function KitchenScreen() {
               />
             </View>
           </Animated.View>
+
+          {areaClosed && (
+            <Animated.View entering={enter(1)} style={styles.areaBanner}>
+              <View style={styles.areaIcon}>
+                <Ionicons
+                  name={areaClosed.status === 'paused' ? 'pause-circle' : 'map'}
+                  size={20}
+                  color={colors.danger}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.areaTitle}>
+                  {areaClosed.status === 'paused'
+                    ? `MealMate is paused in ${areaClosed.area?.name ?? 'your area'}`
+                    : 'Your kitchen is outside MealMate’s cities'}
+                </Text>
+                <Text style={styles.areaText}>
+                  {areaClosed.status === 'paused'
+                    ? `${areaClosed.message ?? ''} Customers can’t see your kitchen or order until it’s switched back on. Orders and plans already paid for carry on.`
+                    : 'Customers can’t see your kitchen or order yet. We’ll let you know when MealMate opens here.'}
+                </Text>
+              </View>
+            </Animated.View>
+          )}
 
           {!approved && (
             <OnboardingCard
@@ -204,6 +234,25 @@ function Tile({
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 14 },
   header: { gap: 14 },
+  areaBanner: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.danger + '33',
+  },
+  areaIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  areaTitle: { fontSize: 14.5, fontWeight: '800', color: colors.danger },
+  areaText: { fontSize: 12.5, color: colors.text, marginTop: 3, lineHeight: 18 },
   hero: { backgroundColor: colors.brandDark, borderRadius: radius.lg + 4, padding: 18, gap: 14, ...shadow },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heroTitle: { flex: 1 },

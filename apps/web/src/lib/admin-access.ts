@@ -8,7 +8,7 @@ export const ADMIN_SECTIONS = [
   { permission: "deliveries", href: "/admin/deliveries", label: "Deliveries", hint: "Manual assign" },
   { permission: "refunds", href: "/admin/refunds", label: "Refunds", hint: "Approve queue" },
   { permission: "payments", href: "/admin/payments", label: "Payments", hint: "Reconcile" },
-  { permission: "service_config", href: "/admin/service-config", label: "Service config", hint: "Areas & slots" },
+  { permission: "service_config", href: "/admin/service-config", label: "Service config", hint: "Cities, areas & slots" },
   { permission: "support", href: "/admin/support", label: "Support", hint: "Tickets" },
   { permission: "app_content", href: "/admin/app-content", label: "App content", hint: "Customer info pages" },
   { permission: "audit", href: "/admin/audit", label: "Audit log", hint: "Trail" },

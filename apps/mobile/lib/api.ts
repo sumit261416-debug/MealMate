@@ -13,6 +13,8 @@ export type MenuItem = {
   name: string;
   description: string | null;
   pricePaise: number;
+  /** A lower price while the dish is on offer (null or missing: no offer). */
+  offerPricePaise?: number | null;
   isVeg: boolean;
   allergens: string | null;
   dailyCapacity: number | null;
@@ -62,9 +64,32 @@ export type Kitchen = {
   offersPickup: boolean;
   /** The kitchen's meal plans, or null when it doesn't sell them (or the API is older). */
   plans?: { thali: string | null; slots: MealSlotCode[]; options: PlanQuote[] } | null;
+  /** The kitchen's offer on the whole order, while it runs (missing on older APIs). */
+  offer?: KitchenOffer | null;
+};
+
+export type KitchenOffer = {
+  percent: number;
+  maxDiscountPaise: number | null;
+  minOrderPaise: number;
+  endsAt: string | null;
+  /** e.g. "20% off up to ₹50 on orders above ₹199" */
+  label: string;
+  /** e.g. "20% OFF" */
+  badge: string;
+};
+
+/** Whether MealMate runs at a place. Admins switch cities and localities on and off. */
+export type ServiceAreaCheck = {
+  status: 'open' | 'paused' | 'outside' | 'unrestricted';
+  serviceable: boolean;
+  area: { id: string; name: string; kind: 'city' | 'area'; city: string | null; state: string | null } | null;
+  /** Why it isn't serviceable, ready to show. */
+  message: string | null;
 };
 
 export type KitchenSearch = {
+  serviceArea?: ServiceAreaCheck;
   radiusMeters: number;
   deliveryFeePaise: number;
   platformFeePaise: number;
@@ -91,6 +116,8 @@ export type OrderItem = {
   orderId: string;
   nameSnapshot: string;
   pricePaiseSnapshot: number;
+  /** The usual price when ordered on a dish offer (pricePaiseSnapshot is what was charged). */
+  originalPricePaise?: number | null;
   quantity: number;
 };
 
@@ -120,6 +147,9 @@ export type Order = {
   fulfillment: Fulfillment;
   distanceMeters: number | null;
   subtotalPaise: number;
+  /** The kitchen offer's discount on the food. */
+  discountPaise?: number;
+  offerLabel?: string | null;
   deliveryFeePaise: number;
   platformFeePaise: number;
   totalPaise: number;
@@ -299,8 +329,21 @@ export function clearCart() {
   notifyCart();
 }
 
+/** What one portion costs now: the dish's offer price while it has one (the API charges the same). */
+export function dishPrice(item: Pick<MenuItem, 'pricePaise' | 'offerPricePaise'>): number {
+  const offer = item.offerPricePaise;
+  return offer != null && offer > 0 && offer < item.pricePaise ? offer : item.pricePaise;
+}
+
+/** The kitchen offer's discount on a food subtotal, worked out as the API does (0 below its minimum). */
+export function kitchenDiscount(offer: KitchenOffer | null | undefined, subtotalPaise: number): number {
+  if (!offer || subtotalPaise <= 0 || subtotalPaise < offer.minOrderPaise) return 0;
+  const discount = Math.round((subtotalPaise * offer.percent) / 100);
+  return Math.min(discount, offer.maxDiscountPaise ?? discount, subtotalPaise);
+}
+
 export function getCartTotalPaise(): number {
-  return cart.reduce((acc, c) => acc + c.item.pricePaise * c.quantity, 0);
+  return cart.reduce((acc, c) => acc + dishPrice(c.item) * c.quantity, 0);
 }
 
 export function getCartCount(): number {
@@ -558,7 +601,7 @@ export const CustomerService = {
     longitude: number;
     isDefault?: boolean;
   }) =>
-    apiFetch<CustomerAddress>('/customer/addresses', {
+    apiFetch<CustomerAddress & { serviceArea?: ServiceAreaCheck }>('/customer/addresses', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

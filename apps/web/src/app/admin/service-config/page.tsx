@@ -3,15 +3,14 @@
 import { FormEvent, useEffect, useState } from "react";
 import { adminFetch } from "@/lib/admin-api";
 import { EmptyState, ErrorBanner, PageHeader } from "@/components/ui";
+import type { MapKitchen } from "./AreaMap";
+import { ServiceAreas, type ServiceArea } from "./ServiceAreas";
 
 type Config = {
-  serviceAreas: {
-    id: string;
-    name: string;
-    code: string;
-    isActive: boolean;
-    description: string | null;
-  }[];
+  serviceAreas: ServiceArea[];
+  restricted: boolean;
+  blockedKitchens: number;
+  kitchens: MapKitchen[];
   mealSlots: {
     id: string;
     code: string;
@@ -34,8 +33,6 @@ export default function ServiceConfigPage() {
   const [data, setData] = useState<Config | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [areaName, setAreaName] = useState("");
-  const [areaCode, setAreaCode] = useState("");
 
   async function load() {
     setData(await adminFetch<Config>("/service-config"));
@@ -44,24 +41,6 @@ export default function ServiceConfigPage() {
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));
   }, []);
-
-  async function createArea(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    setMessage(null);
-    try {
-      await adminFetch("/service-config/areas", {
-        method: "POST",
-        body: JSON.stringify({ name: areaName, code: areaCode }),
-      });
-      setAreaName("");
-      setAreaCode("");
-      setMessage("Service area created.");
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed");
-    }
-  }
 
   async function saveSlot(code: string, form: HTMLFormElement) {
     const formData = new FormData(form);
@@ -114,7 +93,7 @@ export default function ServiceConfigPage() {
     <div>
       <PageHeader
         title="Service configuration"
-        description="Areas, meal cut-offs, and fee policy. Changes are audited."
+        description="Cities & areas, meal cut-offs, and fee policy. Changes are audited."
       />
       {error ? <ErrorBanner message={error} /> : null}
       {message ? <div className="notice" role="status">{message}</div> : null}
@@ -122,53 +101,15 @@ export default function ServiceConfigPage() {
         <EmptyState message="Loading configuration…" />
       ) : (
         <div className="detail-grid">
-          <div className="panel">
-            <h2>Service areas</h2>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Code</th>
-                  <th>Active</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.serviceAreas.map((area) => (
-                  <tr key={area.id}>
-                    <td>{area.name}</td>
-                    <td>{area.code}</td>
-                    <td>{area.isActive ? "Yes" : "No"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <form onSubmit={createArea} className="panel-section">
-              <h3>Add an area</h3>
-              <div className="field">
-                <label htmlFor="areaName">New area name</label>
-                <input
-                  id="areaName"
-                  className="input"
-                  value={areaName}
-                  onChange={(e) => setAreaName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="areaCode">Code</label>
-                <input
-                  id="areaCode"
-                  className="input"
-                  value={areaCode}
-                  onChange={(e) => setAreaCode(e.target.value)}
-                  required
-                />
-              </div>
-              <button className="btn" type="submit">
-                Add area
-              </button>
-            </form>
-          </div>
+          <ServiceAreas
+            areas={data.serviceAreas}
+            restricted={data.restricted}
+            blockedKitchens={data.blockedKitchens}
+            kitchens={data.kitchens ?? []}
+            onChanged={load}
+            onError={setError}
+            onMessage={setMessage}
+          />
 
           <div className="panel">
             <h2>Fees & policy</h2>

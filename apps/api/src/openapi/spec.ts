@@ -16,6 +16,7 @@ import * as auth from "../routes/auth.js";
 import * as customer from "../routes/customer/index.js";
 import * as customerPlans from "../routes/customer/plans.js";
 import * as kitchenMenu from "../routes/partner/menu.js";
+import * as kitchenOffers from "../routes/partner/offers.js";
 import * as kitchenOrders from "../routes/partner/orders.js";
 import * as kitchenProfile from "../routes/partner/profile.js";
 import * as kitchenPlans from "../routes/partner/subscriptions.js";
@@ -64,6 +65,14 @@ const ID = "cmexampleid00000000000001";
 
 const slotEnum: Schema = { type: "string", enum: ["breakfast", "lunch", "dinner"] };
 const planQuote = obj({ planType: str, meals: int, mealPricePaise: paise, totalPaise: paise, savingsPaise: paise });
+const kitchenOffer = obj({
+  percent: int,
+  maxDiscountPaise: nullable(paise),
+  minOrderPaise: paise,
+  endsAt: nullable(date),
+  label: str,
+  badge: str,
+});
 const planSettings = obj({
   offersPlans: bool,
   planMealPricePaise: paise,
@@ -96,6 +105,14 @@ const mealPlan = obj({
 });
 
 const success = obj({ success: bool });
+/** Whether MealMate runs at a point; see lib/service-areas.ts. */
+const areaCheck = obj({
+  status: { type: "string", enum: ["open", "paused", "outside", "unrestricted"] },
+  serviceable: bool,
+  area: nullable(pick("ServiceArea", "id", "name", "kind", "city", "state")),
+  message: nullable(str),
+});
+const AREA_ERRORS = "`AREA_PAUSED`, `AREA_NOT_SERVED`, `KITCHEN_AREA_PAUSED`";
 const OTP_SENT = obj({ codeSent: bool, expiresInMinutes: int, resendInSeconds: int });
 const RESET_SENT = obj({ success: bool, expiresInMinutes: int, resendInSeconds: int });
 const roles = arr(ref("RoleName"));
@@ -363,11 +380,13 @@ export const operations: Record<string, Operation> = {
   "GET /v1/customer/kitchens": {
     tag: "Customer: kitchens",
     summary: "List open kitchens near a point, nearest first",
-    description: "Includes published menus. A kitchen's address and phone are shared only after an order is placed.",
+    description:
+      "Includes published menus. A kitchen's address and phone are shared only after an order is placed. `serviceArea` says whether MealMate runs at the point; when it doesn't, `kitchens` is empty and `serviceArea.message` says why.",
     public: true,
     query: customer.nearbySchema,
     params: { lat: "Latitude", lng: "Longitude" },
     response: obj({
+      serviceArea: areaCheck,
       radiusMeters: int,
       deliveryFeePaise: paise,
       platformFeePaise: paise,
@@ -376,6 +395,7 @@ export const operations: Record<string, Operation> = {
           menus: arr(menuWithItems),
           distanceMeters: int,
           plans: nullable(obj({ thali: nullable(str), slots: arr(slotEnum), options: arr(planQuote) })),
+          offer: nullable(kitchenOffer),
         }),
       ),
     }),
@@ -394,7 +414,7 @@ export const operations: Record<string, Operation> = {
       { label: "PG / Hostel", pgName: "Sunrise PG", roomFlat: "204", line1: "Sector 62", latitude: 28.6271, longitude: 77.3725 },
     ],
     status: 201,
-    response: ref("CustomerAddress"),
+    response: extend(ref("CustomerAddress"), { serviceArea: areaCheck }),
   },
   "DELETE /v1/customer/addresses/{id}": {
     tag: "Customer: account",
@@ -449,7 +469,7 @@ export const operations: Record<string, Operation> = {
     status: 201,
     response: extend(ref("Order"), customerOrder),
     errors: {
-      400: "`INVALID_ADDRESS`, `KITCHEN_CLOSED`, `INVALID_MEAL_SLOT`, `OUT_OF_RANGE`, `FULFILLMENT_UNAVAILABLE`, `ITEMS_UNAVAILABLE`",
+      400: `\`INVALID_ADDRESS\`, \`KITCHEN_CLOSED\`, \`INVALID_MEAL_SLOT\`, \`OUT_OF_RANGE\`, ${AREA_ERRORS}, \`FULFILLMENT_UNAVAILABLE\`, \`ITEMS_UNAVAILABLE\``,
       404: "`PARTNER_NOT_FOUND`",
       503: "`PAYMENTS_UNAVAILABLE`: no payment gateway is set up",
     },
@@ -557,7 +577,7 @@ export const operations: Record<string, Operation> = {
     status: 201,
     response: mealPlan,
     errors: {
-      400: "`OUT_OF_RANGE`, `PLANS_UNAVAILABLE`, `INVALID_MEAL_SLOT`, `INVALID_START_DATE`, `INVALID_ADDRESS`",
+      400: `\`OUT_OF_RANGE\`, ${AREA_ERRORS}, \`PLANS_UNAVAILABLE\`, \`INVALID_MEAL_SLOT\`, \`INVALID_START_DATE\`, \`INVALID_ADDRESS\``,
       409: "`PLAN_EXISTS`: a running plan for that meal",
       503: "`PAYMENTS_UNAVAILABLE`",
     },
@@ -654,6 +674,7 @@ export const operations: Record<string, Operation> = {
     summary: "Get today's numbers and live order counts",
     response: obj({
       partner: pick("KitchenPartner", "id", "businessName", "status", "rejectionReason", "latitude", "longitude", "isOpen"),
+      serviceArea: nullable(areaCheck),
       dishCount: int,
       hasFssai: bool,
       counts: obj({
@@ -679,6 +700,7 @@ export const operations: Record<string, Operation> = {
       serviceAreas: areas,
       documents: arr(documentBrief),
       _count: obj({ orders: int, menus: int }),
+      serviceArea: nullable(areaCheck),
     }),
   },
   "PATCH /v1/partner/profile": {
@@ -832,6 +854,29 @@ export const operations: Record<string, Operation> = {
     ],
     response: planSettings,
   },
+  "GET /v1/partner/offer": {
+    tag: "Partner: menu",
+    summary: "Get my kitchen offer and the dishes on offer",
+    response: obj({
+      offer: nullable(kitchenOffer),
+      endedOffer: nullable(obj({ percent: int, maxDiscountPaise: nullable(paise), minOrderPaise: paise, endsAt: nullable(date) })),
+      dishOffers: arr(obj({ id: str, name: str, pricePaise: paise, offerPricePaise: paise, isAvailable: bool, savePercent: int })),
+      limits: obj({ minPercent: int, maxPercent: int, minCapPaise: paise, maxCapPaise: paise, maxMinOrderPaise: paise, maxDays: int }),
+    }),
+  },
+  "PUT /v1/partner/offer": {
+    tag: "Partner: menu",
+    summary: "Start or change my kitchen offer",
+    description: "A percentage off the food in every order (never the fees), paid for by the kitchen. Customers see it at once.",
+    body: [kitchenOffers.kitchenOfferSchema, { percent: 20, maxDiscountPaise: 5000, minOrderPaise: 19900, endsOn: "2026-12-31" }],
+    response: obj({ offer: nullable(kitchenOffer) }),
+    errors: { 400: "`INVALID_END_DATE`" },
+  },
+  "DELETE /v1/partner/offer": {
+    tag: "Partner: menu",
+    summary: "Stop my kitchen offer",
+    response: obj({ offer: nullable(kitchenOffer) }),
+  },
   "GET /v1/partner/payouts": {
     tag: "Partner: orders",
     summary: "Get earnings, per order and in total",
@@ -841,6 +886,8 @@ export const operations: Record<string, Operation> = {
         grossSalesPaise: paise,
         totalDeliveryFeesPaise: paise,
         totalPlatformFeesPaise: paise,
+        /** What the kitchen's offers took off its food sales (already out of grossSalesPaise). */
+        totalOfferDiscountPaise: paise,
         netPayablePaise: paise,
         payoutStatus: str,
         nextSettlementDate: date,
@@ -852,6 +899,7 @@ export const operations: Record<string, Operation> = {
           status: ref("OrderStatus"),
           itemCount: int,
           grossAmountPaise: paise,
+          offerDiscountPaise: paise,
           deliveryFeePaise: paise,
           platformDeductionPaise: paise,
           netEarningsPaise: paise,
@@ -1295,20 +1343,49 @@ export const operations: Record<string, Operation> = {
   "GET /v1/admin/service-config": {
     tag: "Admin: settings",
     summary: "Get service areas, meal slots and the operations policy",
-    response: obj({ serviceAreas: arr(ref("ServiceArea")), mealSlots: arr(ref("MealSlot")), policy: ref("OpsPolicy") }),
+    description:
+      "`restricted` is false while no area has a centre: MealMate then runs everywhere. `blockedKitchens` counts approved kitchens outside every open area.",
+    response: obj({
+      serviceAreas: arr(extend(ref("ServiceArea"), { kitchenCount: int, orderCount: int })),
+      restricted: bool,
+      blockedKitchens: int,
+      kitchens: arr(obj({ id: str, businessName: str, latitude: { type: "number" }, longitude: { type: "number" }, serviceable: bool })),
+      mealSlots: arr(ref("MealSlot")),
+      policy: ref("OpsPolicy"),
+    }),
+  },
+  "GET /v1/admin/service-config/check": {
+    tag: "Admin: settings",
+    summary: "Check whether MealMate runs at a point",
+    query: customer.nearbySchema,
+    params: { lat: "Latitude", lng: "Longitude" },
+    response: areaCheck,
   },
   "POST /v1/admin/service-config/areas": {
     tag: "Admin: settings",
-    summary: "Add a service area",
-    body: [serviceConfig.areaSchema, { name: "Noida Sector 62", code: "noida-62" }],
+    summary: "Add a city or locality where MealMate runs",
+    description:
+      "A circle of `radiusMeters` around the centre. Switching a city off (`isActive: false`) pauses every locality inside it; customers there see `pausedMessage`.",
+    body: [
+      serviceConfig.areaSchema,
+      { name: "Noida", code: "noida", kind: "city", state: "Uttar Pradesh", latitude: 28.5355, longitude: 77.391, radiusMeters: 15000 },
+    ],
     status: 201,
     response: ref("ServiceArea"),
+    errors: { 409: "`AREA_EXISTS`: the code is taken" },
   },
   "PATCH /v1/admin/service-config/areas/{id}": {
     tag: "Admin: settings",
-    summary: "Update a service area",
-    body: [serviceConfig.areaSchema.partial(), { isActive: false }],
+    summary: "Update a service area, or switch it on or off",
+    body: [serviceConfig.areaSchema.partial(), { isActive: false, pausedMessage: "Back on Monday!" }],
     response: ref("ServiceArea"),
+    errors: { 404: "`NOT_FOUND`", 409: "`AREA_EXISTS`" },
+  },
+  "DELETE /v1/admin/service-config/areas/{id}": {
+    tag: "Admin: settings",
+    summary: "Delete a service area with no orders",
+    response: success,
+    errors: { 404: "`NOT_FOUND`", 409: "`AREA_IN_USE`: it has orders; switch it off instead" },
   },
   "PATCH /v1/admin/service-config/slots/{code}": {
     tag: "Admin: settings",

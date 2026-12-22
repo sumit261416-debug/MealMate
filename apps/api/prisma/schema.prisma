@@ -223,11 +223,28 @@ model CustomerAddress {
   @@map("customer_addresses")
 }
 
+enum ServiceAreaKind {
+  city
+  area
+}
+
+/// A city or a locality where MealMate runs: a circle on the map that an admin can switch on or off.
+/// See lib/service-areas.ts for how a point is matched to these.
 model ServiceArea {
   id          String   @id @default(cuid())
   name        String
   code        String   @unique
+  kind        ServiceAreaKind @default(city)
+  /// For a locality: the city it is in. For a city: the city itself.
+  city        String?
+  state       String?
+  latitude    Float?
+  longitude   Float?
+  radiusMeters Int     @default(15000) @map("radius_meters")
   isActive    Boolean  @default(true) @map("is_active")
+  /// Shown to customers and kitchens here while the area is switched off.
+  pausedMessage String? @map("paused_message")
+  pausedAt    DateTime? @map("paused_at") @db.Timestamptz
   description String?
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
@@ -275,6 +292,11 @@ model KitchenPartner {
   /// What the daily plan thali has, shown to customers.
   planThali          String?        @map("plan_thali")
   planSlots          MealSlotCode[] @default([lunch, dinner]) @map("plan_slots")
+  /// Kitchen offer: this % off the food in an order (null: no offer), paid for by the kitchen. See lib/offers.ts.
+  offerPercent       Int?      @map("offer_percent")
+  offerMaxPaise      Int?      @map("offer_max_paise")
+  offerMinOrderPaise Int       @default(0) @map("offer_min_order_paise")
+  offerEndsAt        DateTime? @map("offer_ends_at") @db.Timestamptz
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -336,6 +358,8 @@ model MenuItem {
   name          String
   description   String?
   pricePaise    Int      @map("price_paise")
+  /// A lower price while the dish is on offer (null: no offer).
+  offerPricePaise Int?   @map("offer_price_paise")
   isVeg         Boolean  @default(true) @map("is_veg")
   allergens     String?
   dailyCapacity Int?     @map("daily_capacity")
@@ -364,6 +388,10 @@ model Order {
   subtotalPaise   Int         @default(0) @map("subtotal_paise")
   deliveryFeePaise Int        @default(0) @map("delivery_fee_paise")
   platformFeePaise Int        @default(0) @map("platform_fee_paise")
+  /// The kitchen offer's discount on the food (dish offers are already in the item prices).
+  discountPaise   Int         @default(0) @map("discount_paise")
+  /// The kitchen offer that gave the discount, as the customer saw it, e.g. "20% off up to ₹50".
+  offerLabel      String?     @map("offer_label")
   taxPaise        Int         @default(0) @map("tax_paise")
   totalPaise      Int         @default(0) @map("total_paise")
   idempotencyKey  String?     @unique @map("idempotency_key")
@@ -396,6 +424,8 @@ model OrderItem {
   menuItemId       String? @map("menu_item_id")
   nameSnapshot     String @map("name_snapshot")
   pricePaiseSnapshot Int  @map("price_paise_snapshot")
+  /// The dish's usual price when it was ordered on a dish offer (pricePaiseSnapshot is what was charged).
+  originalPricePaise Int? @map("original_price_paise")
   quantity         Int
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
